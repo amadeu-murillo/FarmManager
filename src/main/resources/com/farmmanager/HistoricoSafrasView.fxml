@@ -1,215 +1,289 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<!-- 
-  IMPORTAÇÕES ATUALIZADAS:
-  - Adicionado StackPane (para sobrepor o loading)
-  - Adicionado ProgressIndicator (para o loading)
-  - ATUALIZADO: BarChart removido, PieChart adicionado (revertido)
--->
+<?import de.jensd.fx.glyphs.fontawesome.FontAwesomeIconView?>
 <?import javafx.geometry.Insets?>
 <?import javafx.scene.chart.PieChart?>
-<?import javafx.scene.chart.CategoryAxis?>
-<?import javafx.scene.chart.LineChart?>
-<?import javafx.scene.chart.NumberAxis?>
-<?import javafx.scene.control.Button?>
-<?import javafx.scene.control.ComboBox?>
-<?import javafx.scene.control.Label?>
-<?import javafx.scene.control.ScrollPane?>
-<?import javafx.scene.control.TableColumn?>
-<?import javafx.scene.control.TableView?>
-<?import javafx.scene.control.DatePicker?>
-<?import javafx.scene.layout.ColumnConstraints?>
-<?import javafx.scene.layout.GridPane?>
-<?import javafx.scene.layout.HBox?>
-<?import javafx.scene.layout.RowConstraints?>
-<?import javafx.scene.layout.VBox?>
-<?import javafx.scene.layout.StackPane?>
-<?import javafx.scene.control.ProgressIndicator?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
 
-<!-- 
-  NOVA TELA: Histórico e Relatórios de Safras
-  ATUALIZADO: 
-  - Adicionado filtro de data (início/fim).
-  - O ScrollPane principal agora está dentro de um StackPane.
-  - Um ProgressIndicator foi adicionado ao StackPane.
-  - ATUALIZADO: Adicionado GridPane de KPIs (Resumo Financeiro).
-  - ATUALIZADO: Gráfico de Barras REVERTIDO para Gráfico de Pizza (Produção).
-  - ATUALIZADO: Tabela agora inclui colunas financeiras (Custo, Receita, Lucro).
+<!--
+  HistoricoSafrasView.fxml
+  IDs Java ↔ FXML alinhados com HistoricoSafrasController:
+    colHistId, colHistCultura, colHistAno, colHistTalhao, colHistDataColheita,
+    colHistProducaoKg, colHistProducaoSacos, colHistProdSCHA,
+    colHistCusto, colHistReceita, colHistLucro
+    chartProducao (PieChart), chartFinanceiro (PieChart)
+    lblTotalSafras, lblTotalProducaoSacos, lblTotalCustos, lblTotalReceitas, lblTotalLucro
+    painelDetalhe, lblDetalheSafra, lblDetalheCusto, lblDetalheReceita,
+    lblDetalheLucro, lblDetalheEstoque
+    lblToast
+    filtroCultura (ComboBox<String>), filtroTalhao (ComboBox<String>)
 -->
-<StackPane xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.farmmanager.controller.HistoricoSafrasController">
+<StackPane
+    xmlns="http://javafx.com/javafx/17"
+    xmlns:fx="http://javafx.com/fxml/1"
+    fx:controller="com.farmmanager.controller.HistoricoSafrasController">
    <children>
-      <!-- ScrollPane principal que contém todo o conteúdo da página -->
-      <!-- fx:id="contentScrollPane" permite ao controller desabilitá-lo durante o carregamento -->
+
+      <!-- ════ CONTEÚDO PRINCIPAL ════ -->
       <ScrollPane fx:id="contentScrollPane" fitToWidth="true" styleClass="scroll-pane-dashboard">
          <content>
-            <VBox spacing="15.0">
-               <children>
-                  <Label styleClass="content-title" text="Histórico e Relatórios de Safras" />
-                  
-                  <!-- Painel de Filtros -->
-                  <GridPane hgap="10.0" styleClass="filter-pane" vgap="10.0">
-                     <columnConstraints>
-                        <ColumnConstraints hgrow="NEVER" />
-                        <ColumnConstraints hgrow="SOMETIMES" minWidth="10.0" prefWidth="200.0" />
-                        <ColumnConstraints hgrow="NEVER" />
-                        <ColumnConstraints hgrow="SOMETIMES" minWidth="10.0" prefWidth="200.0" />
-                        <ColumnConstraints hgrow="ALWAYS" />
-                        <ColumnConstraints hgrow="NEVER" />
-                        <ColumnConstraints hgrow="NEVER" /> <!-- ATUALIZADO: Nova coluna -->
-                     </columnConstraints>
-                     <rowConstraints>
-                        <RowConstraints minHeight="10.0" prefHeight="30.0" vgrow="SOMETIMES" />
-                        <RowConstraints minHeight="10.0" prefHeight="30.0" vgrow="SOMETIMES" /> 
-                     </rowConstraints>
-                     <children>
-                        <Label style="-fx-font-weight: bold;" text="Filtrar por Cultura:" GridPane.columnIndex="0" GridPane.rowIndex="0" />
-                        <ComboBox fx:id="filtroCultura" prefWidth="250.0" GridPane.columnIndex="1" GridPane.rowIndex="0" />
-                        <Label style="-fx-font-weight: bold;" text="Filtrar por Talhão:" GridPane.columnIndex="2" GridPane.rowIndex="0" />
-                        <ComboBox fx:id="filtroTalhao" prefWidth="250.0" GridPane.columnIndex="3" GridPane.rowIndex="0" />
-                        
-                        <!-- Filtro de Data -->
-                        <Label style="-fx-font-weight: bold;" text="Data Colheita (Início):" GridPane.columnIndex="0" GridPane.rowIndex="1" />
-                        <DatePicker fx:id="filtroDataInicio" prefWidth="250.0" GridPane.columnIndex="1" GridPane.rowIndex="1" />
-                        <Label style="-fx-font-weight: bold;" text="Data Colheita (Fim):" GridPane.columnIndex="2" GridPane.rowIndex="1" />
-                        <DatePicker fx:id="filtroDataFim" prefWidth="250.0" GridPane.columnIndex="3" GridPane.rowIndex="1" />
-                        <Button fx:id="btnLimparFiltro" mnemonicParsing="false" onAction="#handleLimparFiltro" text="Limpar" GridPane.columnIndex="5" GridPane.rowIndex="1" />
-                        
-                        <!-- Botão Exportar CSV -->
-                        <Button fx:id="btnExportarCsv" mnemonicParsing="false" onAction="#handleExportarCsv" styleClass="module-button, success" text="Exportar CSV" GridPane.columnIndex="6" GridPane.rowIndex="1" />
-                        
-                        <!-- Botão Aplicar (removido, filtros são automáticos) -->
-                        
-                     </children>
-                     <VBox.margin>
-                        <Insets bottom="10.0" />
-                     </VBox.margin>
-                  </GridPane>
-                  
-                  <!-- NOVO: Resumo Financeiro (KPIs) do Período Filtrado -->
-                  <Label text="Resumo do Período (Filtrado)" styleClass="content-subtitle" />
-                  <GridPane styleClass="card" hgap="20.0" vgap="10.0">
-                     <padding>
-                        <Insets top="20" right="20" bottom="20" left="20" />
-                     </padding>
-                     <columnConstraints>
-                        <ColumnConstraints hgrow="SOMETIMES" minWidth="10.0" prefWidth="100.0" />
-                        <ColumnConstraints hgrow="SOMETIMES" minWidth="10.0" prefWidth="100.0" />
-                        <ColumnConstraints hgrow="SOMETIMES" minWidth="10.0" prefWidth="100.0" />
-                        <ColumnConstraints hgrow="SOMETIMES" minWidth="10.0" prefWidth="100.0" />
-                        <ColumnConstraints hgrow="SOMETIMES" minWidth="10.0" prefWidth="100.0" />
-                     </columnConstraints>
-                     <children>
-                        <VBox spacing="5.0" GridPane.columnIndex="0">
-                           <children>
-                              <Label text="Produção Total" styleClass="summary-label" />
-                              <Label fx:id="lblProdTotalPeriodo" styleClass="summary-value" text="-" />
-                           </children>
-                        </VBox>
-                        <VBox spacing="5.0" GridPane.columnIndex="1">
-                           <children>
-                              <Label text="Produtividade Média" styleClass="summary-label" />
-                              <Label fx:id="lblProdMediaPeriodo" styleClass="summary-value" text="-" />
-                           </children>
-                        </VBox>
-                        <VBox spacing="5.0" GridPane.columnIndex="2">
-                           <children>
-                              <Label text="Receita Total" styleClass="summary-label" />
-                              <Label fx:id="lblReceitaTotalPeriodo" styleClass="summary-value positivo-text" text="R$ 0,00" />
-                           </children>
-                        </VBox>
-                        <VBox spacing="5.0" GridPane.columnIndex="3">
-                           <children>
-                              <Label text="Custo Total" styleClass="summary-label" />
-                              <Label fx:id="lblCustoTotalPeriodo" styleClass="summary-value negativo-text" text="R$ 0,00" />
-                           </children>
-                        </VBox>
-                        <VBox spacing="5.0" GridPane.columnIndex="4">
-                           <children>
-                              <Label text="Lucro Total" styleClass="summary-label" />
-                              <Label fx:id="lblLucroTotalPeriodo" styleClass="summary-value" text="R$ 0,00" />
-                           </children>
-                        </VBox>
-                     </children>
-                     <VBox.margin>
-                        <Insets bottom="10.0" />
-                     </VBox.margin>
-                  </GridPane>
-                  
-                  
-                  <!-- Seção de Gráficos -->
-                  <Label text="Análise Gráfica (Filtrada)" styleClass="content-subtitle" />
-                  <HBox spacing="20.0" VBox.vgrow="ALWAYS">
-                     <children>
-                        <!-- Gráfico: Produção Média por Safra (sc/ha) -->
-                        <VBox styleClass="card" HBox.hgrow="ALWAYS">
-                           <children>
-                              <Label styleClass="card-title" text="Produção Média por Safra (sc/ha)" />
-                              <LineChart fx:id="chartProducaoMedia" animated="false" VBox.vgrow="ALWAYS" minHeight="300.0">
-                                 <xAxis>
-                                    <CategoryAxis label="Safra (Ano)" />
-                                 </xAxis>
-                                 <yAxis>
-                                    <NumberAxis label="Produtividade (sc/ha)" />
-                                 </yAxis>
-                              </LineChart>
-                           </children>
-                        </VBox>
-                        
-                        <!-- ATUALIZADO: Gráfico de Pizza (Revertido) -->
-                        <VBox styleClass="card" HBox.hgrow="ALWAYS">
-                           <children>
-                              <Label styleClass="card-title" text="Produção Total por Cultura (Sacos)" />
-                              <PieChart fx:id="chartProducaoCultura" animated="false" VBox.vgrow="ALWAYS" minHeight="300.0" />
-                           </children>
-                        </VBox>
-                     </children>
-                  </HBox>
-                  
-                  <!-- Tabela de Histórico Detalhado (ATUALIZADA) -->
-                  <VBox styleClass="card" VBox.vgrow="ALWAYS">
-                     <children>
-                        <Label styleClass="card-title" text="Histórico Detalhado (Safras Colhidas)" />
-                        <TableView fx:id="tabelaHistorico" VBox.vgrow="ALWAYS">
-                           <columns>
-                              <TableColumn fx:id="colId" prefWidth="50.0" text="ID" />
-                              <TableColumn fx:id="colSafraAno" prefWidth="100.0" text="Safra (Ano)" />
-                              <TableColumn fx:id="colCultura" prefWidth="130.0" text="Cultura" />
-                              <TableColumn fx:id="colTalhao" prefWidth="130.0" text="Talhão" />
-                              <TableColumn fx:id="colArea" prefWidth="80.0" text="Área (ha)" />
-                              <TableColumn fx:id="colDataColheita" prefWidth="120.0" text="Data Colheita" /> 
-                              <TableColumn fx:id="colProdSacos" prefWidth="120.0" text="Produção (Sacos)" />
-                              <TableColumn fx:id="colProdScHa" prefWidth="120.0" text="Produtiv. (sc/ha)" />
-                              
-                              <!-- NOVAS COLUNAS FINANCEIRAS -->
-                              <TableColumn fx:id="colCustoTotal" prefWidth="130.0" text="Custo Total (R$)" />
-                              <TableColumn fx:id="colReceitaTotal" prefWidth="130.0" text="Receita Total (R$)" />
-                              <TableColumn fx:id="colLucro" prefWidth="130.0" text="Lucro/Prejuízo (R$)" />
-                              
-                           </columns>
-                           <VBox.margin>
-                              <Insets top="10.0" />
-                           </VBox.margin>
-                        </TableView>
-                     </children>
-                     <VBox.margin>
-                        <Insets top="10.0" />
-                     </VBox.margin>
+            <VBox spacing="20.0">
+               <padding><Insets top="28" right="30" bottom="28" left="30" /></padding>
+
+               <!-- ─ CABEÇALHO ─ -->
+               <HBox alignment="CENTER_LEFT" spacing="12.0">
+                  <FontAwesomeIconView glyphName="BAR_CHART" size="1.8em"
+                                       style="-fx-fill: #2D6A2F;" />
+                  <VBox spacing="3.0">
+                     <Label styleClass="content-title" text="Histórico e Relatórios de Safras" />
+                     <Label styleClass="summary-label"
+                            text="Analise o desempenho de cada safra colhida — produção, custos e resultado financeiro" />
                   </VBox>
-                  
-               </children>
-               <padding>
-                  <Insets bottom="25.0" left="25.0" right="25.0" top="25.0" />
-               </padding>
+               </HBox>
+
+               <!-- ─ TOAST DE FEEDBACK ─ -->
+               <Label fx:id="lblToast"
+                      styleClass="toast-aviso"
+                      managed="false" visible="false"
+                      wrapText="true"
+                      maxWidth="Infinity" />
+
+               <!-- ─ FILTROS ─ -->
+               <VBox styleClass="card" spacing="10.0">
+                  <HBox alignment="CENTER_LEFT" spacing="8.0">
+                     <FontAwesomeIconView glyphName="FILTER" size="1em" style="-fx-fill: #6A8A6A;" />
+                     <Label text="Filtros" styleClass="content-subtitle" />
+                  </HBox>
+
+                  <FlowPane hgap="14.0" vgap="10.0" alignment="CENTER_LEFT">
+                     <!-- Cultura -->
+                     <VBox spacing="4.0">
+                        <Label text="Cultura:" styleClass="form-label" />
+                        <ComboBox fx:id="filtroCultura" prefWidth="200.0" />
+                     </VBox>
+
+                     <!-- Talhão -->
+                     <VBox spacing="4.0">
+                        <Label text="Talhão:" styleClass="form-label" />
+                        <ComboBox fx:id="filtroTalhao" prefWidth="200.0" />
+                     </VBox>
+
+                     <!-- Busca textual -->
+                     <VBox spacing="4.0">
+                        <Label text="Buscar:" styleClass="form-label" />
+                        <TextField fx:id="filtroBusca" promptText="Cultura, ano ou talhão..." prefWidth="190.0" />
+                     </VBox>
+
+                     <!-- Período de colheita -->
+                     <VBox spacing="4.0">
+                        <Label text="Colheita de:" styleClass="form-label" />
+                        <DatePicker fx:id="filtroDataInicio" promptText="dd/mm/aaaa" prefWidth="150.0">
+                           <tooltip><Tooltip text="Filtrar safras colhidas a partir desta data" /></tooltip>
+                        </DatePicker>
+                     </VBox>
+                     <VBox spacing="4.0" alignment="BOTTOM_LEFT">
+                        <Label text="até:" styleClass="form-label" />
+                        <DatePicker fx:id="filtroDataFim" promptText="dd/mm/aaaa" prefWidth="150.0">
+                           <tooltip><Tooltip text="Filtrar safras colhidas até esta data" /></tooltip>
+                        </DatePicker>
+                     </VBox>
+
+                     <!-- Botões de filtro -->
+                     <VBox spacing="4.0" alignment="BOTTOM_LEFT">
+                        <Label text=" " styleClass="form-label" />
+                        <Button fx:id="btnLimparFiltro" mnemonicParsing="false"
+                                onAction="#handleLimparFiltro"
+                                styleClass="module-button, secondary"
+                                text="Limpar Filtros">
+                           <tooltip><Tooltip text="Remover todos os filtros e mostrar todas as safras colhidas" /></tooltip>
+                        </Button>
+                     </VBox>
+
+                     <VBox spacing="4.0" alignment="BOTTOM_LEFT">
+                        <Label text=" " styleClass="form-label" />
+                        <Button fx:id="btnExportarCsv" mnemonicParsing="false"
+                                onAction="#handleExportarCsv"
+                                styleClass="module-button, success"
+                                text="⬇  Exportar para Excel">
+                           <tooltip><Tooltip text="Exportar os dados filtrados em formato CSV (abre no Excel)" /></tooltip>
+                        </Button>
+                     </VBox>
+
+                     <VBox spacing="4.0" alignment="BOTTOM_LEFT">
+                        <Label text=" " styleClass="form-label" />
+                        <Button fx:id="btnExportarPdf" mnemonicParsing="false"
+                                onAction="#handleExportarPdf"
+                                styleClass="module-button"
+                                text="📄  Exportar PDF">
+                           <tooltip><Tooltip text="Gerar relatório em PDF com as safras filtradas" /></tooltip>
+                        </Button>
+                     </VBox>
+                  </FlowPane>
+               </VBox>
+
+               <!-- ─ KPIs DO PERÍODO ─ -->
+               <Label text="Resumo do Período Selecionado" styleClass="content-subtitle" />
+               <HBox spacing="14.0">
+                  <!-- Total de Safras -->
+                  <VBox styleClass="card" spacing="6.0" HBox.hgrow="ALWAYS">
+                     <HBox spacing="10.0" alignment="CENTER_LEFT">
+                        <StackPane styleClass="kpi-icon-container, green" alignment="CENTER">
+                           <FontAwesomeIconView glyphName="LEAF" size="1.4em" styleClass="kpi-icon" />
+                        </StackPane>
+                        <VBox spacing="2.0">
+                           <Label styleClass="card-title" text="Safras colhidas" />
+                           <Label fx:id="lblTotalSafras" styleClass="card-content-texto"
+                                  style="-fx-font-size: 28px;" text="–" />
+                        </VBox>
+                     </HBox>
+                  </VBox>
+
+                  <!-- Produção Total -->
+                  <VBox styleClass="card" spacing="6.0" HBox.hgrow="ALWAYS">
+                     <HBox spacing="10.0" alignment="CENTER_LEFT">
+                        <StackPane styleClass="kpi-icon-container, brown" alignment="CENTER">
+                           <FontAwesomeIconView glyphName="ARCHIVE" size="1.4em" styleClass="kpi-icon" />
+                        </StackPane>
+                        <VBox spacing="2.0">
+                           <Label styleClass="card-title" text="Produção total (sacos)" />
+                           <Label fx:id="lblTotalProducaoSacos" styleClass="card-content-texto"
+                                  style="-fx-font-size: 22px;" text="–" />
+                           <Label fx:id="lblProdMediaPeriodo" styleClass="card-sub-value" text="Média: – sc/ha" />
+                        </VBox>
+                     </HBox>
+                  </VBox>
+
+                  <!-- Custo Total -->
+                  <VBox styleClass="card" spacing="6.0" HBox.hgrow="ALWAYS">
+                     <HBox spacing="10.0" alignment="CENTER_LEFT">
+                        <StackPane styleClass="kpi-icon-container, red" alignment="CENTER">
+                           <FontAwesomeIconView glyphName="MINUS_CIRCLE" size="1.4em" styleClass="kpi-icon" />
+                        </StackPane>
+                        <VBox spacing="2.0">
+                           <Label styleClass="card-title" text="Custo total de insumos" />
+                           <Label fx:id="lblTotalCustos" styleClass="summary-value negativo-text" text="–" />
+                        </VBox>
+                     </HBox>
+                  </VBox>
+
+                  <!-- Receita Total -->
+                  <VBox styleClass="card" spacing="6.0" HBox.hgrow="ALWAYS">
+                     <HBox spacing="10.0" alignment="CENTER_LEFT">
+                        <StackPane styleClass="kpi-icon-container, green" alignment="CENTER">
+                           <FontAwesomeIconView glyphName="PLUS_CIRCLE" size="1.4em" styleClass="kpi-icon" />
+                        </StackPane>
+                        <VBox spacing="2.0">
+                           <Label styleClass="card-title" text="Receita de vendas" />
+                           <Label fx:id="lblTotalReceitas" styleClass="summary-value positivo-text" text="–" />
+                        </VBox>
+                     </HBox>
+                  </VBox>
+
+                  <!-- Lucro Total -->
+                  <VBox styleClass="card" spacing="6.0" HBox.hgrow="ALWAYS">
+                     <HBox spacing="10.0" alignment="CENTER_LEFT">
+                        <StackPane styleClass="kpi-icon-container" alignment="CENTER">
+                           <FontAwesomeIconView glyphName="BALANCE_SCALE" size="1.4em" styleClass="kpi-icon" />
+                        </StackPane>
+                        <VBox spacing="2.0">
+                           <Label styleClass="card-title" text="Lucro / Prejuízo total" />
+                           <Label fx:id="lblTotalLucro" styleClass="summary-value" text="–" />
+                        </VBox>
+                     </HBox>
+                  </VBox>
+               </HBox>
+
+               <!-- ─ TABELA ─ -->
+               <Label text="Detalhamento por Safra" styleClass="content-subtitle" />
+               <Label styleClass="summary-label"
+                      text="💡 Clique em uma linha para ver o resumo detalhado.  Linhas verdes = lucro  |  Linhas vermelhas = prejuízo" />
+
+               <TableView fx:id="tabelaHistorico" minHeight="240.0">
+                  <columns>
+                     <TableColumn fx:id="colHistId"          prefWidth="55.0"  text="ID" />
+                     <TableColumn fx:id="colHistCultura"      prefWidth="120.0" text="Cultura" />
+                     <TableColumn fx:id="colHistAno"          prefWidth="80.0"  text="Safra" />
+                     <TableColumn fx:id="colHistTalhao"       prefWidth="120.0" text="Talhão" />
+                     <TableColumn fx:id="colHistDataColheita" prefWidth="120.0" text="Data Colheita" />
+                     <TableColumn fx:id="colHistProducaoKg"   prefWidth="110.0" text="Produção (kg)" />
+                     <TableColumn fx:id="colHistProducaoSacos" prefWidth="110.0" text="Produção (sc)" />
+                     <TableColumn fx:id="colHistProdSCHA"     prefWidth="110.0" text="sc/ha" />
+                     <TableColumn fx:id="colHistCusto"        prefWidth="130.0" text="Custo (R$)" />
+                     <TableColumn fx:id="colHistReceita"      prefWidth="130.0" text="Receita (R$)" />
+                     <TableColumn fx:id="colHistLucro"        prefWidth="140.0" text="Lucro / Prejuízo (R$)" />
+                  </columns>
+               </TableView>
+
+               <!-- ─ PAINEL DE DETALHE INLINE ─ -->
+               <VBox fx:id="painelDetalhe"
+                     styleClass="card"
+                     spacing="8.0"
+                     managed="false" visible="false">
+                  <HBox alignment="CENTER_LEFT" spacing="10.0">
+                     <Label text="📋  Detalhe da safra selecionada"
+                            style="-fx-font-size: 13px; -fx-font-weight: bold; -fx-text-fill: #4A5C4A;" />
+                     <Region HBox.hgrow="ALWAYS" />
+                     <Button fx:id="btnExportarPdfIndividual" mnemonicParsing="false"
+                             onAction="#handleExportarPdfIndividual"
+                             styleClass="module-button, secondary"
+                             text="📄  PDF desta Safra" />
+                  </HBox>
+                  <Label fx:id="lblDetalheSafra"
+                         style="-fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: #1A2E1A;"
+                         wrapText="true" />
+                  <HBox spacing="30.0" alignment="CENTER_LEFT">
+                     <Label fx:id="lblDetalheCusto"   styleClass="summary-label" text="Custo: –" />
+                     <Label fx:id="lblDetalheReceita" styleClass="summary-label" text="Receita: –" />
+                     <Label fx:id="lblDetalheEstoque" styleClass="summary-label" text="Estoque: –" />
+                     <Label fx:id="lblDetalheLucro"
+                            style="-fx-font-size: 15px; -fx-font-weight: bold;" text="Resultado: –" />
+                  </HBox>
+                  <Label fx:id="lblDetalheIndicadores" styleClass="summary-label" text="" />
+               </VBox>
+
+               <!-- ─ GRÁFICOS ─ -->
+               <Label text="Análise Visual" styleClass="content-subtitle" />
+               <HBox spacing="16.0">
+
+                  <!-- Gráfico 1: produção por cultura -->
+                  <VBox styleClass="card" spacing="8.0" HBox.hgrow="ALWAYS">
+                     <VBox spacing="3.0">
+                        <Label text="Produção por Cultura (sacos)" styleClass="content-subtitle" />
+                        <Label styleClass="summary-label"
+                               text="Proporção da produção total entre as culturas do período selecionado" />
+                     </VBox>
+                     <PieChart fx:id="chartProducao"
+                               animated="true"
+                               minHeight="260.0"
+                               VBox.vgrow="ALWAYS"
+                               legendVisible="true" />
+                  </VBox>
+
+                  <!-- Gráfico 2: resultado financeiro -->
+                  <VBox styleClass="card" spacing="8.0" HBox.hgrow="ALWAYS">
+                     <VBox spacing="3.0">
+                        <Label text="Resultado Financeiro" styleClass="content-subtitle" />
+                        <Label styleClass="summary-label"
+                               text="Comparativo entre custos de insumos, receitas de vendas e valor ainda em estoque" />
+                     </VBox>
+                     <PieChart fx:id="chartFinanceiro"
+                               animated="true"
+                               minHeight="260.0"
+                               VBox.vgrow="ALWAYS"
+                               legendVisible="true" />
+                  </VBox>
+
+               </HBox>
+
             </VBox>
          </content>
       </ScrollPane>
-      
-      <!-- 
-        NOVO: Indicador de Carregamento 
-        - Fica centralizado dentro do StackPane, acima do ScrollPane.
-        - managed="false" e visible="false" por padrão.
-      -->
-      <ProgressIndicator fx:id="loadingIndicator" maxHeight="60.0" maxWidth="60.0" managed="false" visible="false" />
-      
+
+      <!-- Loading overlay centralizado -->
+      <ProgressIndicator fx:id="loadingIndicator"
+                         maxHeight="64.0" maxWidth="64.0"
+                         managed="false" visible="false" />
+
    </children>
 </StackPane>

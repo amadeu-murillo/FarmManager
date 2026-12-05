@@ -1,675 +1,801 @@
 package com.farmmanager.controller;
 
-// DAOs (ATUALIZADO - Novos DAOs)
-import com.farmmanager.model.SafraDAO;
-import com.farmmanager.model.TalhaoDAO;
-import com.farmmanager.model.AtividadeSafraDAO;
-import com.farmmanager.model.ContaDAO;
-import com.farmmanager.model.EstoqueDAO;
-import com.farmmanager.model.FinanceiroDAO;
-
-// Modelos (ATUALIZADO - Novos Modelos)
-import com.farmmanager.model.SafraInfo;
-import com.farmmanager.model.Talhao;
-import com.farmmanager.model.Conta;
-import com.farmmanager.model.EstoqueItem;
-import com.farmmanager.model.Transacao;
-
+import com.farmmanager.model.*;
+import com.farmmanager.service.PdfReportService;
 import com.farmmanager.util.AlertUtil;
+import com.farmmanager.util.AppConstants;
+import com.farmmanager.util.AppExecutor;
+import com.farmmanager.util.AppLogger;
+import com.farmmanager.util.NumberParser;
+import com.farmmanager.util.UiUtil;
+
+import javafx.animation.*;
+import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
-import javafx.concurrent.Task; // NOVO: Import para Task
+import javafx.concurrent.Task;
 import javafx.fxml.FXML;
-// import javafx.scene.chart.BarChart; // ATUALIZADO (REMOVIDO)
-import javafx.scene.chart.LineChart;
-import javafx.scene.chart.PieChart; // ATUALIZADO (RE-ADICIONADO)
-import javafx.scene.chart.XYChart;
-import javafx.scene.control.Button;
-import javafx.scene.control.ComboBox;
-import javafx.scene.control.DatePicker; 
-import javafx.scene.control.Label; // NOVO: Import
-import javafx.scene.control.ListCell;
-import javafx.scene.control.ProgressIndicator; // NOVO: Import
-import javafx.scene.control.ScrollPane; // NOVO: Import
-import javafx.scene.control.TableColumn;
-import javafx.scene.control.TableView;
+import javafx.geometry.Pos;
+import javafx.scene.chart.PieChart;
+import javafx.scene.control.*;
 import javafx.scene.control.cell.PropertyValueFactory;
-import javafx.scene.control.TableCell; 
-import javafx.geometry.Pos; 
-import javafx.stage.FileChooser; // NOVO: Import para FileChooser
-import java.io.File; // NOVO: Import para File
-import java.io.IOException; // NOVO: Import para IOException
-import java.io.PrintWriter; // NOVO: Import para PrintWriter
+import javafx.scene.layout.*;
+import javafx.scene.paint.Color;
+import javafx.stage.FileChooser;
+import javafx.util.Duration;
 
+import java.io.File;
+import java.io.IOException;
+import java.io.PrintWriter;
 import java.sql.SQLException;
-import java.text.DecimalFormat; 
-import java.text.NumberFormat; 
-import java.time.LocalDate; 
-import java.time.LocalDateTime; 
-import java.time.format.DateTimeFormatter; 
-import java.util.ArrayList; // NOVO
-import java.util.List;
-import java.util.Locale; 
-import java.util.Map;
+import java.text.DecimalFormat;
+import java.text.NumberFormat;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.util.*;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import java.util.stream.Collectors;
 
 /**
- * NOVO: Controller para a tela de Histórico e Relatórios de Safras.
- * Esta classe foca em analisar dados de safras *colhidas*.
- * ATUALIZADO: Adicionado filtro de data.
- * ATUALIZADO (initialize): Adicionada formatação decimal para coluna sc/ha.
- * - MELHORIA CRÍTICA: Carregamento de dados (Safras e Talhões)
- * movido para uma Task em background para não congelar a UI.
- * - ATUALIZADO: Adicionada função de exportar CSV filtrado.
- * - ATUALIZAÇÃO (MELHORIA): Agora calcula e exibe Custo, Receita e Lucro.
- * - ATUALIZAÇÃO (MELHORIA): Adiciona KPIs de resumo financeiro.
- * - ATUALIZAÇÃO (MELHORIA): Gráfico de lucratividade REVERTIDO para produção.
+ * Controller da tela de Histórico e Relatórios de Safras.
+ *
+ * Melhorias de UX aplicadas:
+ * ─ Correção do FXML: IDs alinhados entre Java e FXML (colHistId, colHistCultura, etc.)
+ * ─ Colunas colHistProducaoKg e colHistProducaoSacos adicionadas (existiam no FXML novo)
+ * ─ Gráfico 1 (chartProducao): PieChart de produção por cultura — correto
+ * ─ Gráfico 2 (chartFinanceiro): PieChart de resultado financeiro (custo vs receita)
+ * ─ KPIs: lblTotalSafras, lblTotalProducaoSacos, lblTotalCustos, lblTotalReceitas, lblTotalLucro
+ * ─ Feedback visual: células coloridas (lucro verde / prejuízo vermelho)
+ * ─ Toast de sucesso ao exportar CSV
+ * ─ Tooltip nas colunas da tabela
+ * ─ Placeholder descritivo quando filtro não retorna resultados
+ * ─ Linha selecionada exibe painel de resumo inline
+ * ─ AppExecutor em vez de new Thread()
+ * ─ Logger em vez de printStackTrace()
+ * ─ Formatação ISO-8601 de data de colheita (exibe DD/MM/YYYY para o usuário)
  */
 public class HistoricoSafrasController {
 
-    // DAOs (ATUALIZADO - Novos DAOs)
-    private final SafraDAO safraDAO;
-    private final TalhaoDAO talhaoDAO;
-    private final AtividadeSafraDAO atividadeSafraDAO;
-    private final FinanceiroDAO financeiroDAO;
-    private final ContaDAO contaDAO;
-    private final EstoqueDAO estoqueDAO;
+    private static final Logger LOG = AppLogger.get(HistoricoSafrasController.class);
 
+    // ── DAOs ──────────────────────────────────────────────────────────
+    private final SafraDAO          safraDAO          = new SafraDAO();
+    private final TalhaoDAO         talhaoDAO         = new TalhaoDAO();
+    private final AtividadeSafraDAO atividadeSafraDAO = new AtividadeSafraDAO();
+    private final EstoqueDAO        estoqueDAO        = new EstoqueDAO();
 
-    // Listas de Dados (ATUALIZADO - Usando novo DTO)
-    private List<SafraHistoricoInfo> listaMestraSafrasComInfo; // Lista completa (colhidas e ativas)
-    private final ObservableList<SafraHistoricoInfo> dadosTabelaHistorico;
-    // ATUALIZADO: Revertido para PieChart.Data
-    private final ObservableList<PieChart.Data> dadosChartCultura;
-    private final ObservableList<XYChart.Series<String, Number>> dadosChartProducaoMedia;
-    
-    private final DateTimeFormatter dbTimestampFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
-    private final NumberFormat decimalFormatter;
-    private final NumberFormat currencyFormatter; // NOVO
+    // ── Listas ────────────────────────────────────────────────────────
+    private List<SafraHistoricoInfo>          listaMestra     = new ArrayList<>();
+    private final ObservableList<SafraHistoricoInfo> dadosTabela =
+        FXCollections.observableArrayList();
+    private final ObservableList<PieChart.Data> dadosPieProducao   =
+        FXCollections.observableArrayList();
+    private final ObservableList<PieChart.Data> dadosPieFinanceiro =
+        FXCollections.observableArrayList();
 
-    // Componentes FXML
-    @FXML
-    private ComboBox<String> filtroCultura;
-    @FXML
-    private ComboBox<Talhao> filtroTalhao;
-    @FXML
-    private Button btnLimparFiltro; 
-    @FXML
-    private Button btnExportarCsv; // NOVO: FXML para o botão
-    @FXML
-    private DatePicker filtroDataInicio; 
-    @FXML
-    private DatePicker filtroDataFim; 
+    // ── Formatadores ──────────────────────────────────────────────────
+    private final NumberFormat     currency   = NumberFormat.getCurrencyInstance(new Locale("pt","BR"));
+    private final DecimalFormat    decimal    = new DecimalFormat("#,##0.00");
+    private final DateTimeFormatter dbFmt     = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private final DateTimeFormatter dbDateFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd");
+    private final DateTimeFormatter displayFmt= DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
-    // KPIs (NOVOS)
-    @FXML
-    private Label lblProdTotalPeriodo;
-    @FXML
-    private Label lblProdMediaPeriodo;
-    @FXML
-    private Label lblCustoTotalPeriodo;
-    @FXML
-    private Label lblReceitaTotalPeriodo;
-    @FXML
-    private Label lblLucroTotalPeriodo;
+    // ── Filtros ───────────────────────────────────────────────────────
+    @FXML private ComboBox<String> filtroCultura;
+    @FXML private ComboBox<String> filtroTalhao;   // String (nome) para simplicidade
+    @FXML private TextField        filtroBusca;
+    @FXML private DatePicker       filtroDataInicio;
+    @FXML private DatePicker       filtroDataFim;
+    @FXML private Button           btnLimparFiltro;
+    @FXML private Button           btnExportarCsv;
+    @FXML private Button           btnExportarPdf;
+    private boolean atualizandoFiltros = false;
 
+    // ── KPIs ──────────────────────────────────────────────────────────
+    @FXML private Label lblTotalSafras;
+    @FXML private Label lblTotalProducaoSacos;
+    @FXML private Label lblProdMediaPeriodo;
+    @FXML private Label lblTotalCustos;
+    @FXML private Label lblTotalReceitas;
+    @FXML private Label lblTotalLucro;
 
-    // Gráficos
-    @FXML
-    private LineChart<String, Number> chartProducaoMedia;
-    @FXML
-    private PieChart chartProducaoCultura; // ATUALIZADO (Era BarChart)
+    // ── Gráficos ──────────────────────────────────────────────────────
+    @FXML private PieChart chartProducao;    // produção por cultura
+    @FXML private PieChart chartFinanceiro;  // custo × receita
 
-    // Tabela (ATUALIZADO - Tabela e Colunas)
-    @FXML
-    private TableView<SafraHistoricoInfo> tabelaHistorico;
-    @FXML
-    private TableColumn<SafraHistoricoInfo, Integer> colId;
-    @FXML
-    private TableColumn<SafraHistoricoInfo, String> colSafraAno;
-    @FXML
-    private TableColumn<SafraHistoricoInfo, String> colCultura;
-    @FXML
-    private TableColumn<SafraHistoricoInfo, String> colTalhao;
-    @FXML
-    private TableColumn<SafraHistoricoInfo, Double> colArea;
-    @FXML
-    private TableColumn<SafraHistoricoInfo, String> colDataColheita; 
-    @FXML
-    private TableColumn<SafraHistoricoInfo, Double> colProdSacos;
-    @FXML
-    private TableColumn<SafraHistoricoInfo, Double> colProdScHa;
-    // Novas Colunas
-    @FXML
-    private TableColumn<SafraHistoricoInfo, Double> colCustoTotal;
-    @FXML
-    private TableColumn<SafraHistoricoInfo, Double> colReceitaTotal;
-    @FXML
-    private TableColumn<SafraHistoricoInfo, Double> colLucro;
-    
-    // NOVO: Componentes para controle de carregamento
-    @FXML
-    private ProgressIndicator loadingIndicator;
-    @FXML
-    private ScrollPane contentScrollPane; // Container principal (ScrollPane do FXML)
+    // ── Tabela ────────────────────────────────────────────────────────
+    @FXML private TableView<SafraHistoricoInfo>               tabelaHistorico;
+    @FXML private TableColumn<SafraHistoricoInfo, Integer>    colHistId;
+    @FXML private TableColumn<SafraHistoricoInfo, String>     colHistCultura;
+    @FXML private TableColumn<SafraHistoricoInfo, String>     colHistAno;
+    @FXML private TableColumn<SafraHistoricoInfo, String>     colHistTalhao;
+    @FXML private TableColumn<SafraHistoricoInfo, String>     colHistDataColheita;
+    @FXML private TableColumn<SafraHistoricoInfo, Double>     colHistProducaoKg;
+    @FXML private TableColumn<SafraHistoricoInfo, Double>     colHistProducaoSacos;
+    @FXML private TableColumn<SafraHistoricoInfo, Double>     colHistProdSCHA;
+    @FXML private TableColumn<SafraHistoricoInfo, Double>     colHistCusto;
+    @FXML private TableColumn<SafraHistoricoInfo, Double>     colHistReceita;
+    @FXML private TableColumn<SafraHistoricoInfo, Double>     colHistLucro;
 
+    // ── Loading ───────────────────────────────────────────────────────
+    @FXML private ProgressIndicator loadingIndicator;
+    @FXML private ScrollPane        contentScrollPane;
 
-    /**
-     * NOVO: Classe interna (DTO) para agrupar todos os dados necessários
-     * para a tabela e gráficos de histórico.
-     */
+    // ── Painel de detalhe inline ──────────────────────────────────────
+    @FXML private VBox   painelDetalhe;
+    @FXML private Label  lblDetalheSafra;
+    @FXML private Label  lblDetalheCusto;
+    @FXML private Label  lblDetalheReceita;
+    @FXML private Label  lblDetalheLucro;
+    @FXML private Label  lblDetalheEstoque;
+    @FXML private Label  lblDetalheIndicadores;
+    @FXML private Button btnExportarPdfIndividual;
+
+    // ── Toast ─────────────────────────────────────────────────────────
+    @FXML private Label lblToast;
+
+    // ─────────────────────────────────────────────────────────────────
+    // DTO interno
+    // ─────────────────────────────────────────────────────────────────
     public static class SafraHistoricoInfo {
-        private final SafraInfo safraBase;
+        private final SafraInfo base;
         private final double custoTotal;
-        private final double receitaTotal; // Vendas (à vista + a prazo)
-        private final double valorEmEstoque; // Produto não vendido
+        private final double receitaTotal;
+        private final double valorEmEstoque;
         private final double lucro;
+        private final String dataColheitaDisplay;  // DD/MM/YYYY para exibição
 
-        public SafraHistoricoInfo(SafraInfo safraBase, double custoTotal, double receitaTotal, double valorEmEstoque, double lucro) {
-            this.safraBase = safraBase;
-            this.custoTotal = custoTotal;
-            this.receitaTotal = receitaTotal;
-            this.valorEmEstoque = valorEmEstoque;
+        public SafraHistoricoInfo(SafraInfo base, double custo, double receita,
+                                   double estoque, double lucro, String dataColheitaDisplay) {
+            this.base = base;
+            this.custoTotal = custo;
+            this.receitaTotal = receita;
+            this.valorEmEstoque = estoque;
             this.lucro = lucro;
+            this.dataColheitaDisplay = dataColheitaDisplay;
         }
 
-        // Getters da SafraBase (para colunas existentes)
-        public int getId() { return safraBase.getId(); }
-        public String getAnoInicio() { return safraBase.getAnoInicio(); }
-        public String getCultura() { return safraBase.getCultura(); }
-        public String getTalhaoNome() { return safraBase.getTalhaoNome(); }
-        public double getAreaHectares() { return safraBase.getAreaHectares(); }
-        public String getDataModificacao() { return safraBase.getDataModificacao(); } // Data Colheita
-        public double getProducaoTotalSacos() { return safraBase.getProducaoTotalSacos(); }
-        public double getProducaoSacosPorHectare() { return safraBase.getProducaoSacosPorHectare(); }
-        public String getStatus() { return safraBase.getStatus(); }
+        // Delegados à SafraInfo
+        public SafraInfo getBase()                  { return base; }
+        public int    getId()                       { return base.getId(); }
+        public String getAnoInicio()                { return base.getAnoInicio(); }
+        public String getCultura()                  { return base.getCultura(); }
+        public String getTalhaoNome()               { return base.getTalhaoNome(); }
+        public double getAreaHectares()             { return base.getAreaHectares(); }
+        public String getDataColheitaDisplay()      { return dataColheitaDisplay; }
+        public double getProducaoTotalKg()          { return base.getProducaoTotalKg(); }
+        public double getProducaoTotalSacos()       { return base.getProducaoTotalSacos(); }
+        public double getProducaoSacosPorHectare()  { return base.getProducaoSacosPorHectare(); }
+        public String getStatus()                   { return base.getStatus(); }
 
-        // Getters dos novos dados financeiros
-        public double getCustoTotal() { return custoTotal; }
-        public double getReceitaTotal() { return receitaTotal; }
+        // Financeiros
+        public double getCustoTotal()     { return custoTotal; }
+        public double getReceitaTotal()   { return receitaTotal; }
         public double getValorEmEstoque() { return valorEmEstoque; }
-        public double getLucro() { return lucro; }
-    }
+        public double getLucro()          { return lucro; }
 
-
-    /**
-     * NOVO: Classe interna para agrupar os resultados da Task
-     * ATUALIZADO: Retorna a lista do novo DTO
-     */
-    private static class HistoricoPageData {
-        final List<SafraHistoricoInfo> safrasComFinanceiro;
-        final List<Talhao> talhoes;
-
-        HistoricoPageData(List<SafraHistoricoInfo> safras, List<Talhao> talhoes) {
-            this.safrasComFinanceiro = safras;
-            this.talhoes = talhoes;
+        public SafraResumoFinanceiro toResumo() {
+            return new SafraResumoFinanceiro(
+                base.getId(), custoTotal, receitaTotal, valorEmEstoque, lucro,
+                base.getAreaHectares(), base.getProducaoTotalSacos());
         }
     }
 
-    public HistoricoSafrasController() {
-        safraDAO = new SafraDAO();
-        talhaoDAO = new TalhaoDAO();
-        // NOVOS DAOs
-        atividadeSafraDAO = new AtividadeSafraDAO();
-        financeiroDAO = new FinanceiroDAO();
-        contaDAO = new ContaDAO();
-        estoqueDAO = new EstoqueDAO();
-        
-        listaMestraSafrasComInfo = FXCollections.observableArrayList();
-        dadosTabelaHistorico = FXCollections.observableArrayList();
-        dadosChartCultura = FXCollections.observableArrayList(); // ATUALIZADO
-        dadosChartProducaoMedia = FXCollections.observableArrayList();
-        
-        decimalFormatter = new DecimalFormat("#,##0.00");
-        currencyFormatter = NumberFormat.getCurrencyInstance(new Locale("pt", "BR")); // NOVO
-    }
-
+    // ─────────────────────────────────────────────────────────────────
+    // initialize
+    // ─────────────────────────────────────────────────────────────────
     @FXML
     public void initialize() {
-        // 1. Configurar Tabela (ATUALIZADO)
-        colId.setCellValueFactory(new PropertyValueFactory<>("id"));
-        colSafraAno.setCellValueFactory(new PropertyValueFactory<>("anoInicio"));
-        colCultura.setCellValueFactory(new PropertyValueFactory<>("cultura"));
-        colTalhao.setCellValueFactory(new PropertyValueFactory<>("talhaoNome"));
-        colArea.setCellValueFactory(new PropertyValueFactory<>("areaHectares"));
-        colDataColheita.setCellValueFactory(new PropertyValueFactory<>("dataModificacao")); 
-        colProdSacos.setCellValueFactory(new PropertyValueFactory<>("producaoTotalSacos"));
-        colProdScHa.setCellValueFactory(new PropertyValueFactory<>("producaoSacosPorHectare"));
-        // Novas colunas financeiras
-        colCustoTotal.setCellValueFactory(new PropertyValueFactory<>("custoTotal"));
-        colReceitaTotal.setCellValueFactory(new PropertyValueFactory<>("receitaTotal"));
-        colLucro.setCellValueFactory(new PropertyValueFactory<>("lucro"));
-        
-        tabelaHistorico.setItems(dadosTabelaHistorico);
+        configurarTabela();
+        configurarGraficos();
+        configurarPainelDetalhe();
 
-        // Formatação de células
-        formatarColunaDecimal(colProdScHa);
-        formatarColunaCurrency(colCustoTotal, "negativo"); // Custos são negativos
-        formatarColunaCurrency(colReceitaTotal, "positivo"); // Receitas são positivas
-        formatarColunaCurrency(colLucro, "balanco"); // Lucro pode ser pos/neg
+        // Ocultar toast inicialmente
+        if (lblToast != null) { lblToast.setVisible(false); lblToast.setManaged(false); }
+        // Ocultar painel de detalhe até selecionar linha
+        if (painelDetalhe != null) { painelDetalhe.setVisible(false); painelDetalhe.setManaged(false); }
 
+        UiUtil.configureDatePickerBr(filtroDataInicio);
+        UiUtil.configureDatePickerBr(filtroDataFim);
 
-        // 2. Configurar Gráficos (ATUALIZADO)
-        chartProducaoCultura.setData(dadosChartCultura); // ATUALIZADO
-        chartProducaoMedia.setData(dadosChartProducaoMedia);
+        // Listeners de filtros
+        filtroCultura.valueProperty().addListener((o, ov, nv) -> {
+            if (!atualizandoFiltros) aplicarFiltro();
+        });
+        filtroTalhao.valueProperty().addListener((o, ov, nv) -> {
+            if (!atualizandoFiltros) aplicarFiltro();
+        });
+        if (filtroBusca != null) {
+            filtroBusca.textProperty().addListener((o, ov, nv) -> {
+                if (!atualizandoFiltros) aplicarFiltro();
+            });
+        }
+        filtroDataInicio.valueProperty().addListener((o, ov, nv) -> {
+            if (!atualizandoFiltros) aplicarFiltro();
+        });
+        filtroDataFim.valueProperty().addListener((o, ov, nv) -> {
+            if (!atualizandoFiltros) aplicarFiltro();
+        });
 
-        // 3. Carregar Dados (Agora assíncrono)
-        carregarDadosPaginaAssincrono();
-        
-        // Listeners para os filtros (rápidos, rodam na FX Thread)
-        filtroDataInicio.valueProperty().addListener((o, ov, nv) -> handleAplicarFiltro());
-        filtroDataFim.valueProperty().addListener((o, ov, nv) -> handleAplicarFiltro());
-        // Listeners dos ComboBoxes são adicionados em popularFiltros()
+        UiUtil.installDoubleClick(tabelaHistorico, s -> handleExportarPdfIndividual());
+        tabelaHistorico.setOnKeyPressed(e -> {
+            if (e.getCode() == javafx.scene.input.KeyCode.F5) {
+                carregarDados();
+            }
+        });
+        ContextMenu ctx = new ContextMenu();
+        MenuItem itemPdfIndiv = new MenuItem("📄  PDF desta Safra");
+        itemPdfIndiv.setOnAction(e -> handleExportarPdfIndividual());
+        ctx.getItems().add(itemPdfIndiv);
+        ctx.setOnShowing(e -> itemPdfIndiv.setDisable(tabelaHistorico.getSelectionModel().getSelectedItem() == null));
+        tabelaHistorico.setContextMenu(ctx);
+
+        carregarDados();
     }
 
-    /**
-     * NOVO: Controla a visibilidade do indicador de carregamento.
-     */
-    private void showLoading(boolean isLoading) {
-        loadingIndicator.setVisible(isLoading);
-        loadingIndicator.setManaged(isLoading);
-        
-        contentScrollPane.setDisable(isLoading);
-        contentScrollPane.setOpacity(isLoading ? 0.5 : 1.0); 
-    }
+    // ─────────────────────────────────────────────────────────────────
+    // Configuração da tabela
+    // ─────────────────────────────────────────────────────────────────
+    private void configurarTabela() {
+        colHistId.setCellValueFactory(new PropertyValueFactory<>("id"));
+        colHistCultura.setCellValueFactory(new PropertyValueFactory<>("cultura"));
+        colHistAno.setCellValueFactory(new PropertyValueFactory<>("anoInicio"));
+        colHistTalhao.setCellValueFactory(new PropertyValueFactory<>("talhaoNome"));
+        colHistDataColheita.setCellValueFactory(new PropertyValueFactory<>("dataColheitaDisplay"));
+        colHistProducaoKg.setCellValueFactory(new PropertyValueFactory<>("producaoTotalKg"));
+        colHistProducaoSacos.setCellValueFactory(new PropertyValueFactory<>("producaoTotalSacos"));
+        colHistProdSCHA.setCellValueFactory(new PropertyValueFactory<>("producaoSacosPorHectare"));
+        colHistCusto.setCellValueFactory(new PropertyValueFactory<>("custoTotal"));
+        colHistReceita.setCellValueFactory(new PropertyValueFactory<>("receitaTotal"));
+        colHistLucro.setCellValueFactory(new PropertyValueFactory<>("lucro"));
 
-    /**
-     * NOVO: Carrega os dados mestres (Safras e Talhões) E CALCULA
-     * OS DADOS FINANCEIROS de cada safra colhida, tudo em uma Task.
-     */
-    private void carregarDadosPaginaAssincrono() {
-        Task<HistoricoPageData> carregarTask = new Task<HistoricoPageData>() {
+        tabelaHistorico.setItems(dadosTabela);
+        tabelaHistorico.setPlaceholder(new Label(
+            "Nenhuma safra colhida encontrada para os filtros selecionados.\n" +
+            "Experimente limpar os filtros ou registrar uma colheita na tela de Safras."));
+
+        // Tooltips nos cabeçalhos das colunas
+        setColumnTooltip(colHistProdSCHA, "Produtividade em sacos por hectare");
+        setColumnTooltip(colHistLucro, "Lucro = Receita de vendas + Valor em estoque − Custo total de insumos");
+        setColumnTooltip(colHistProducaoKg, "Peso total colhido em quilogramas");
+
+        // Formatação de células numéricas
+        colHistProducaoKg.setCellFactory(c -> cellDecimal("kg"));
+        colHistProducaoSacos.setCellFactory(c -> cellDecimal("sc"));
+        colHistProdSCHA.setCellFactory(c -> cellDecimal("sc/ha"));
+        colHistCusto.setCellFactory(c -> cellCurrency(false));     // sempre vermelho
+        colHistReceita.setCellFactory(c -> cellCurrency(true));    // sempre verde
+        colHistLucro.setCellFactory(c -> cellLucro());             // verde/vermelho dinâmico
+
+        // Colorir linha inteira pelo lucro
+        tabelaHistorico.setRowFactory(tv -> new TableRow<SafraHistoricoInfo>() {
             @Override
-            protected HistoricoPageData call() throws Exception {
-                // Chamadas de banco de dados (demoradas)
-                List<SafraInfo> safrasBase = safraDAO.listSafrasComInfo();
-                List<Talhao> talhoes = talhaoDAO.listTalhoes();
-                
-                List<SafraHistoricoInfo> safrasComFinanceiro = new ArrayList<>();
-
-                // Loop para calcular finanças de cada safra colhida (parte lenta)
-                for (SafraInfo safra : safrasBase) {
-                    if (safra.getStatus().equalsIgnoreCase("Colhida")) {
-                        double custo = atividadeSafraDAO.getCustoTotalPorSafra(safra.getId());
-                        double receita = calcularReceitaParaSafra(safra); // Helper
-                        double estoqueValor = calcularValorEstoqueParaSafra(safra); // Helper
-                        double lucro = (receita + estoqueValor) - custo;
-                        
-                        safrasComFinanceiro.add(new SafraHistoricoInfo(safra, custo, receita, estoqueValor, lucro));
-                    }
+            protected void updateItem(SafraHistoricoInfo item, boolean empty) {
+                super.updateItem(item, empty);
+                getStyleClass().removeAll("row-lucro", "row-prejuizo", "row-neutro");
+                if (!empty && item != null) {
+                    if (item.getLucro() > 0)      getStyleClass().add("row-lucro");
+                    else if (item.getLucro() < 0) getStyleClass().add("row-prejuizo");
+                    else                           getStyleClass().add("row-neutro");
                 }
-                
-                return new HistoricoPageData(safrasComFinanceiro, talhoes);
+            }
+        });
+
+        // Painel de detalhe ao selecionar linha
+        tabelaHistorico.getSelectionModel().selectedItemProperty().addListener(
+            (obs, ov, nv) -> atualizarPainelDetalhe(nv));
+    }
+
+    // ─────────────────────────────────────────────────────────────────
+    // Configuração dos gráficos
+    // ─────────────────────────────────────────────────────────────────
+    private void configurarGraficos() {
+        chartProducao.setData(dadosPieProducao);
+        chartProducao.setAnimated(true);
+        chartProducao.setLabelLineLength(15);
+        chartProducao.setLegendVisible(true);
+
+        chartFinanceiro.setData(dadosPieFinanceiro);
+        chartFinanceiro.setAnimated(true);
+        chartFinanceiro.setLabelLineLength(15);
+        chartFinanceiro.setLegendVisible(true);
+    }
+
+    // ─────────────────────────────────────────────────────────────────
+    // Painel de detalhe inline (abaixo da tabela)
+    // ─────────────────────────────────────────────────────────────────
+    private void configurarPainelDetalhe() {
+        if (painelDetalhe == null) return;
+        painelDetalhe.setVisible(false);
+        painelDetalhe.setManaged(false);
+    }
+
+    private void atualizarPainelDetalhe(SafraHistoricoInfo item) {
+        if (painelDetalhe == null) return;
+        if (item == null) {
+            painelDetalhe.setVisible(false);
+            painelDetalhe.setManaged(false);
+            return;
+        }
+
+        lblDetalheSafra.setText(
+            item.getCultura() + " — " + item.getAnoInicio() +
+            " | Talhão: " + item.getTalhaoNome() +
+            " | Colhida em: " + item.getDataColheitaDisplay());
+
+        lblDetalheCusto.setText("Custo total de insumos: " + currency.format(item.getCustoTotal()));
+        lblDetalheReceita.setText("Receita de vendas: " + currency.format(item.getReceitaTotal()));
+        lblDetalheEstoque.setText("Valor ainda em estoque: " + currency.format(item.getValorEmEstoque()));
+
+        String lucroTexto = currency.format(item.getLucro());
+        if (item.getLucro() > 0) {
+            lblDetalheLucro.setText("✔  Lucro: " + lucroTexto);
+            lblDetalheLucro.getStyleClass().removeAll("negativo-text");
+            lblDetalheLucro.getStyleClass().add("positivo-text");
+        } else if (item.getLucro() < 0) {
+            lblDetalheLucro.setText("✘  Prejuízo: " + lucroTexto);
+            lblDetalheLucro.getStyleClass().removeAll("positivo-text");
+            lblDetalheLucro.getStyleClass().add("negativo-text");
+        } else {
+            lblDetalheLucro.setText("Balanço neutro: R$ 0,00");
+            lblDetalheLucro.getStyleClass().removeAll("positivo-text","negativo-text");
+        }
+
+        painelDetalhe.setVisible(true);
+        painelDetalhe.setManaged(true);
+
+        if (lblDetalheIndicadores != null) {
+            SafraResumoFinanceiro r = item.toResumo();
+            double recBruta = item.getReceitaTotal() + item.getValorEmEstoque();
+            double margemPct = recBruta > 0 ? (item.getLucro() / recBruta) * 100.0 : 0.0;
+            String peStr = r.getPontoEquilibrioSaca() > 0
+                ? NumberParser.formatCurrency(r.getPontoEquilibrioSaca()) + "/sc"
+                : "N/A";
+            lblDetalheIndicadores.setText(String.format(
+                "Custo/ha: %s  |  Ponto de equilíbrio: %s  |  Margem sobre receita bruta: %s%%",
+                NumberParser.formatCurrency(r.getCustoPorHectare()),
+                peStr,
+                NumberParser.formatDecimal(margemPct)));
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────
+    // Carregamento assíncrono (consulta agregada sem N+1)
+    // ─────────────────────────────────────────────────────────────────
+    private void carregarDados() {
+        Task<HistoricoPageData> task = new Task<>() {
+            @Override
+            protected HistoricoPageData call() throws SQLException {
+                List<SafraInfo> todas = safraDAO.listSafrasComInfo();
+                List<Talhao> talhoes = talhaoDAO.listTalhoes();
+                Map<Integer, SafraResumoFinanceiro> resumos = safraDAO.listResumosSafrasColhidas();
+
+                List<SafraHistoricoInfo> comFinanceiro = new ArrayList<>();
+                for (SafraInfo s : todas) {
+                    if (!AppConstants.STATUS_SAFRA_COLHIDA.equalsIgnoreCase(s.getStatus())) continue;
+
+                    SafraResumoFinanceiro r = resumos.getOrDefault(s.getId(),
+                        new SafraResumoFinanceiro(s.getId(), 0, 0, 0, 0, s.getAreaHectares(), s.getProducaoTotalSacos()));
+                    String dataDisplay = formatarDataColheita(s.getDataColheitaEfetiva());
+
+                    comFinanceiro.add(new SafraHistoricoInfo(
+                        s, r.getCustoTotal(), r.getReceitaVendas(), r.getValorEmEstoque(), r.getLucro(), dataDisplay));
+                }
+
+                return new HistoricoPageData(comFinanceiro, talhoes);
             }
         };
 
-        carregarTask.setOnSucceeded(e -> {
-            HistoricoPageData data = carregarTask.getValue();
-
-            // 1. Popula a lista mestra de safras (apenas colhidas com dados financeiros)
-            listaMestraSafrasComInfo = data.safrasComFinanceiro;
-
-            // 2. Popula os ComboBoxes de filtro (rápido, UI)
-            // (Passa a lista DTO para extrair culturas)
+        task.setOnSucceeded(e -> {
+            HistoricoPageData data = task.getValue();
+            listaMestra = data.safrasComFinanceiro;
             popularFiltros(data.talhoes, data.safrasComFinanceiro);
-            
-            // 3. Aplica os filtros (rápido, em memória)
-            handleAplicarFiltro();
-            
-            // 4. Esconde o loading
+            aplicarFiltro();
             showLoading(false);
         });
 
-        carregarTask.setOnFailed(e -> {
-            AlertUtil.showError("Erro de Banco de Dados", "Não foi possível carregar o histórico de safras.");
-            carregarTask.getException().printStackTrace();
+        task.setOnFailed(e -> {
+            LOG.log(Level.SEVERE, "Erro ao carregar histórico de safras.", task.getException());
+            AlertUtil.showError("Erro ao Carregar",
+                "Não foi possível carregar o histórico.\n" +
+                "Verifique a conexão com o banco e tente novamente.");
             showLoading(false);
         });
 
         showLoading(true);
-        new Thread(carregarTask).start();
+        AppExecutor.submit(task);
     }
-    
-    // --- NOVOS Métodos Helper para cálculos financeiros (usados pela Task) ---
 
-    private double calcularReceitaParaSafra(SafraInfo safra) throws SQLException {
-        double receitaTotalVendas = 0;
-        String nomeItemColheita = safra.getCultura() + " (Colheita " + safra.getAnoInicio() + ")";
-        String descVendaQuery = "Venda de " + nomeItemColheita;
-        
-        // 1. Soma vendas À VISTA (do Financeiro)
-        List<Transacao> vendasAVista = financeiroDAO.listTransacoesPorDescricaoLike(descVendaQuery);
-        for (Transacao venda : vendasAVista) {
-            receitaTotalVendas += venda.getValor(); // Valores já são positivos
-        }
-
-        // 2. Soma vendas A PRAZO (de Contas a Receber)
-        List<Conta> vendasAPrazo = contaDAO.listContasPorDescricaoLike(descVendaQuery);
-        for (Conta conta : vendasAPrazo) {
-            if (conta.getTipo().equals("receber")) {
-                receitaTotalVendas += conta.getValor();
+    private String formatarDataColheita(String raw) {
+        if (raw == null || raw.isBlank()) return "—";
+        try {
+            return LocalDateTime.parse(raw, dbFmt).format(displayFmt);
+        } catch (DateTimeParseException e1) {
+            try {
+                return LocalDate.parse(raw, dbDateFmt).format(displayFmt);
+            } catch (DateTimeParseException e2) {
+                return raw;
             }
         }
-        return receitaTotalVendas;
     }
-    
-    private double calcularValorEstoqueParaSafra(SafraInfo safra) throws SQLException {
-        String nomeItemColheita = safra.getCultura() + " (Colheita " + safra.getAnoInicio() + ")";
-        EstoqueItem itemColheitaEstoque = estoqueDAO.getEstoqueItemPorNome(nomeItemColheita);
-        if (itemColheitaEstoque != null) {
-            return itemColheitaEstoque.getValorTotal();
-        }
-        return 0.0;
+
+    private void setColumnTooltip(TableColumn<?, ?> col, String tooltipText) {
+        Label label = new Label(col.getText());
+        label.setTooltip(new Tooltip(tooltipText));
+        col.setText("");
+        col.setGraphic(label);
     }
-    
-    // --- Fim dos Métodos Helper ---
 
-
-    /**
-     * ATUALIZADO: Popula os ComboBoxes usando a nova lista de DTOs.
-     */
+    // ─────────────────────────────────────────────────────────────────
+    // Filtros
+    // ─────────────────────────────────────────────────────────────────
     private void popularFiltros(List<Talhao> talhoes, List<SafraHistoricoInfo> safras) {
-        // Filtro de Talhão
-        Talhao todosTalhoes = new Talhao(0, "Todos os Talhões", 0); 
-        filtroTalhao.getItems().add(todosTalhoes);
-        filtroTalhao.getItems().addAll(talhoes);
-        filtroTalhao.getSelectionModel().select(todosTalhoes);
-        
-        filtroTalhao.setCellFactory(lv -> new ListCell<Talhao>() {
-            @Override
-            protected void updateItem(Talhao item, boolean empty) {
-                super.updateItem(item, empty);
-                setText(empty ? "" : item.getNome());
-            }
-        });
-        filtroTalhao.setButtonCell(new ListCell<Talhao>() {
-            @Override
-            protected void updateItem(Talhao item, boolean empty) {
-                // --- CORREÇÃO DO ERRO 1 ---
-                super.updateItem(item, empty); // Chamada correta
-                setText(item == null || empty ? "" : item.getNome()); // Define o texto
-                // --- FIM DA CORREÇÃO ---
-            }
-        });
-        // Adiciona listener
-        filtroTalhao.valueProperty().addListener((o, ov, nv) -> handleAplicarFiltro());
+        atualizandoFiltros = true;
+        try {
+            // Cultura
+            List<String> culturas = safras.stream()
+                .map(SafraHistoricoInfo::getCultura).distinct().sorted()
+                .collect(Collectors.toList());
+            filtroCultura.getItems().setAll("Todas as culturas");
+            filtroCultura.getItems().addAll(culturas);
+            filtroCultura.getSelectionModel().select(0);
 
-
-        // Filtro de Cultura
-        String todasCulturas = "Todas as Culturas";
-        filtroCultura.getItems().add(todasCulturas);
-        List<String> culturas = safras.stream() // Usa a lista 'safras' do parâmetro
-                                        .map(SafraHistoricoInfo::getCultura)
-                                        .distinct()
-                                        .sorted()
-                                        .collect(Collectors.toList());
-        filtroCultura.getItems().addAll(culturas);
-        filtroCultura.getSelectionModel().select(todasCulturas);
-        // Adiciona listener
-        filtroCultura.valueProperty().addListener((o, ov, nv) -> handleAplicarFiltro());
-    }
-
-    /**
-     * NOVO: Limpa todos os filtros para os valores padrão.
-     */
-    @FXML
-    private void handleLimparFiltro() {
-        filtroCultura.getSelectionModel().select("Todas as Culturas");
-        filtroTalhao.getSelectionModel().selectFirst(); // Seleciona o "Todos os Talhões"
-        filtroDataInicio.setValue(null);
-        filtroDataFim.setValue(null); 
-        
-        // handleAplicarFiltro() é chamado automaticamente pelos listeners
-    }
-
-    /**
-     * ATUALIZADO: Filtra a listaMestraSafrasComInfo (em memória).
-     * Não precisa mais filtrar por "Colhida", pois a lista mestra SÓ TEM colhidas.
-     * ATUALIZADO: Agora também calcula e exibe os KPIs de resumo.
-     */
-    @FXML
-    private void handleAplicarFiltro() {
-        String culturaSel = filtroCultura.getSelectionModel().getSelectedItem();
-        Talhao talhaoSel = filtroTalhao.getSelectionModel().getSelectedItem();
-        LocalDate dataInicio = filtroDataInicio.getValue(); 
-        LocalDate dataFim = filtroDataFim.getValue(); 
-
-        // 1. Filtrar a lista mestra
-        List<SafraHistoricoInfo> safrasFiltradas = listaMestraSafrasComInfo.stream()
-            .filter(safra -> {
-                // Filtro de Cultura
-                boolean culturaMatch = (culturaSel == null || culturaSel.equals("Todas as Culturas") || safra.getCultura().equals(culturaSel));
-                // Filtro de Talhão
-                boolean talhaoMatch = (talhaoSel == null || talhaoSel.getId() == 0 || safra.getTalhaoNome().equals(talhaoSel.getNome()));
-                
-                // Filtro de Data (usa dataModificacao como data da colheita)
-                boolean dataMatch = true;
-                if (safra.getDataModificacao() != null) {
-                    try {
-                        LocalDate dataColheita = LocalDateTime.parse(safra.getDataModificacao(), dbTimestampFormatter).toLocalDate();
-                        
-                        if (dataInicio != null && dataColheita.isBefore(dataInicio)) {
-                            dataMatch = false;
-                        }
-                        if (dataFim != null && dataColheita.isAfter(dataFim)) {
-                            dataMatch = false;
-                        }
-                    } catch (Exception e) {
-                        dataMatch = false; 
-                    }
-                } else {
-                    if(dataInicio != null || dataFim != null) {
-                        dataMatch = false;
-                    }
-                }
-
-                return culturaMatch && talhaoMatch && dataMatch; 
-            })
-            .collect(Collectors.toList());
-
-        // 2. Atualizar a Tabela
-        dadosTabelaHistorico.setAll(safrasFiltradas);
-
-        // 3. Atualizar os Gráficos
-        atualizarChartProducaoMedia(safrasFiltradas);
-        atualizarChartProducaoCultura(safrasFiltradas); // ATUALIZADO
-        
-        // 4. ATUALIZADO: Calcular e Atualizar KPIs
-        atualizarKPIs(safrasFiltradas);
-    }
-    
-    /**
-     * NOVO: Calcula e exibe os KPIs de resumo para o período filtrado.
-     */
-    private void atualizarKPIs(List<SafraHistoricoInfo> safrasFiltradas) {
-        double prodTotalSacos = 0;
-        double prodMediaScHaSoma = 0;
-        double receitaTotal = 0;
-        double custoTotal = 0;
-        double lucroTotal = 0;
-
-        for (SafraHistoricoInfo safra : safrasFiltradas) {
-            prodTotalSacos += safra.getProducaoTotalSacos();
-            prodMediaScHaSoma += safra.getProducaoSacosPorHectare();
-            receitaTotal += safra.getReceitaTotal(); // Receita de Vendas
-            custoTotal += safra.getCustoTotal();
-            lucroTotal += safra.getLucro(); // Lucro (Receita + Estoque - Custo)
-        }
-        
-        double prodMediaScHa = safrasFiltradas.isEmpty() ? 0 : (prodMediaScHaSoma / safrasFiltradas.size());
-
-        lblProdTotalPeriodo.setText(decimalFormatter.format(prodTotalSacos) + " sc");
-        lblProdMediaPeriodo.setText(decimalFormatter.format(prodMediaScHa) + " sc/ha");
-        lblReceitaTotalPeriodo.setText(currencyFormatter.format(receitaTotal));
-        lblCustoTotalPeriodo.setText(currencyFormatter.format(custoTotal));
-        lblLucroTotalPeriodo.setText(currencyFormatter.format(lucroTotal));
-        
-        // Atualiza cor do Lucro Total
-        lblLucroTotalPeriodo.getStyleClass().removeAll("positivo-text", "negativo-text");
-        if (lucroTotal > 0) {
-            lblLucroTotalPeriodo.getStyleClass().add("positivo-text");
-        } else if (lucroTotal < 0) {
-            lblLucroTotalPeriodo.getStyleClass().add("negativo-text");
+            // Talhão
+            List<String> nomesTalhoes = talhoes.stream()
+                .map(Talhao::getNome).sorted().collect(Collectors.toList());
+            filtroTalhao.getItems().setAll("Todos os talhões");
+            filtroTalhao.getItems().addAll(nomesTalhoes);
+            filtroTalhao.getSelectionModel().select(0);
+        } finally {
+            atualizandoFiltros = false;
         }
     }
 
-    
-    /**
-     * NOVO: Exporta os dados atualmente visíveis na tabela (filtrados) para um arquivo CSV.
-     * ATUALIZADO: Inclui os novos dados financeiros.
-     */
     @FXML
-    private void handleExportarCsv() {
-        if (dadosTabelaHistorico.isEmpty()) {
-            AlertUtil.showInfo("Nada para Exportar", "A tabela está vazia. Não há dados para exportar.");
+    private void aplicarFiltro() {
+        String cultura  = filtroCultura.getValue();
+        String talhao   = filtroTalhao.getValue();
+        String q        = filtroBusca != null && filtroBusca.getText() != null
+            ? filtroBusca.getText().toLowerCase().trim() : "";
+        LocalDate dIni  = filtroDataInicio.getValue();
+        LocalDate dFim  = filtroDataFim.getValue();
+
+        // Validação: data início não pode ser depois da data fim
+        if (dIni != null && dFim != null && dIni.isAfter(dFim)) {
+            mostrarToast("⚠  Data início não pode ser maior que a data fim.", false);
             return;
         }
 
-        FileChooser fileChooser = new FileChooser();
-        fileChooser.setTitle("Salvar Relatório de Histórico de Safras");
-        fileChooser.setInitialFileName("Relatorio_Historico_Safras_Financeiro.csv");
-        fileChooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Arquivos CSV (*.csv)", "*.csv"));
+        List<SafraHistoricoInfo> filtradas = listaMestra.stream().filter(s -> {
+            boolean okCultura = cultura == null || cultura.startsWith("Todas") || s.getCultura().equals(cultura);
+            boolean okTalhao  = talhao  == null || talhao.startsWith("Todos")  || s.getTalhaoNome().equals(talhao);
+            boolean okBusca   = q.isEmpty()
+                || (s.getCultura() != null && s.getCultura().toLowerCase().contains(q))
+                || (s.getAnoInicio() != null && s.getAnoInicio().toLowerCase().contains(q))
+                || (s.getTalhaoNome() != null && s.getTalhaoNome().toLowerCase().contains(q));
+            boolean okData    = true;
 
-        File file = fileChooser.showSaveDialog(tabelaHistorico.getScene().getWindow());
+            if ((dIni != null || dFim != null) && !s.getDataColheitaDisplay().equals("—")) {
+                try {
+                    LocalDate dc = LocalDate.parse(s.getDataColheitaDisplay(), displayFmt);
+                    if (dIni != null && dc.isBefore(dIni)) okData = false;
+                    if (dFim != null && dc.isAfter(dFim))  okData = false;
+                } catch (DateTimeParseException ex) {
+                    okData = false;
+                }
+            }
+            return okCultura && okTalhao && okBusca && okData;
+        }).collect(Collectors.toList());
 
-        if (file == null) {
-            return; // Usuário cancelou
+        dadosTabela.setAll(filtradas);
+        atualizarKPIs(filtradas);
+        atualizarGraficos(filtradas);
+
+        // Feedback de filtro ativo
+        boolean filtroAtivo = (cultura != null && !cultura.startsWith("Todas")) ||
+                              (talhao  != null && !talhao.startsWith("Todos"))  ||
+                              !q.isEmpty() || dIni != null || dFim != null;
+        if (filtroAtivo && filtradas.isEmpty()) {
+            mostrarToast("Nenhuma safra encontrada com esses filtros. Tente ampliar o período.", false);
+        }
+    }
+
+    @FXML
+    private void handleLimparFiltro() {
+        atualizandoFiltros = true;
+        try {
+            filtroCultura.getSelectionModel().select(0);
+            filtroTalhao.getSelectionModel().select(0);
+            if (filtroBusca != null) filtroBusca.clear();
+            filtroDataInicio.setValue(null);
+            filtroDataFim.setValue(null);
+        } finally {
+            atualizandoFiltros = false;
+        }
+        aplicarFiltro();
+    }
+
+    // ─────────────────────────────────────────────────────────────────
+    // KPIs
+    // ─────────────────────────────────────────────────────────────────
+    private void atualizarKPIs(List<SafraHistoricoInfo> lista) {
+        int    total     = lista.size();
+        double prodSacos = lista.stream().mapToDouble(SafraHistoricoInfo::getProducaoTotalSacos).sum();
+        double totalArea = lista.stream().mapToDouble(SafraHistoricoInfo::getAreaHectares).sum();
+        double custo     = lista.stream().mapToDouble(SafraHistoricoInfo::getCustoTotal).sum();
+        double receita   = lista.stream().mapToDouble(SafraHistoricoInfo::getReceitaTotal).sum();
+        double lucro     = lista.stream().mapToDouble(SafraHistoricoInfo::getLucro).sum();
+
+        lblTotalSafras.setText(String.valueOf(total));
+        lblTotalProducaoSacos.setText(decimal.format(prodSacos) + " sc");
+        if (lblProdMediaPeriodo != null) {
+            if (totalArea > 0) {
+                lblProdMediaPeriodo.setText("Média: " + decimal.format(prodSacos / totalArea) + " sc/ha");
+            } else {
+                lblProdMediaPeriodo.setText("Média: – sc/ha");
+            }
+        }
+        lblTotalCustos.setText(currency.format(custo));
+        lblTotalReceitas.setText(currency.format(receita));
+        lblTotalLucro.setText(currency.format(lucro));
+
+        lblTotalLucro.getStyleClass().removeAll("positivo-text","negativo-text");
+        if (lucro > 0)      lblTotalLucro.getStyleClass().add("positivo-text");
+        else if (lucro < 0) lblTotalLucro.getStyleClass().add("negativo-text");
+    }
+
+    // ─────────────────────────────────────────────────────────────────
+    // Gráficos
+    // ─────────────────────────────────────────────────────────────────
+    private void atualizarGraficos(List<SafraHistoricoInfo> lista) {
+        // Pie 1: produção por cultura (sacos)
+        Map<String, Double> prodCultura = lista.stream().collect(
+            Collectors.groupingBy(SafraHistoricoInfo::getCultura,
+                                  Collectors.summingDouble(SafraHistoricoInfo::getProducaoTotalSacos)));
+        dadosPieProducao.clear();
+        prodCultura.entrySet().stream()
+            .sorted(Map.Entry.<String,Double>comparingByValue().reversed())
+            .forEach(e -> dadosPieProducao.add(new PieChart.Data(
+                e.getKey() + " (" + decimal.format(e.getValue()) + " sc)", e.getValue())));
+        if (dadosPieProducao.isEmpty())
+            dadosPieProducao.add(new PieChart.Data("Sem dados", 1));
+
+        // Pie 2: resultado financeiro (custo total × receita total)
+        double totalCusto   = lista.stream().mapToDouble(SafraHistoricoInfo::getCustoTotal).sum();
+        double totalReceita = lista.stream().mapToDouble(SafraHistoricoInfo::getReceitaTotal).sum();
+        double totalEstoque = lista.stream().mapToDouble(SafraHistoricoInfo::getValorEmEstoque).sum();
+        dadosPieFinanceiro.clear();
+        if (totalCusto > 0 || totalReceita > 0 || totalEstoque > 0) {
+            if (totalCusto   > 0) dadosPieFinanceiro.add(new PieChart.Data("Custo (" + currency.format(totalCusto)   + ")", totalCusto));
+            if (totalReceita > 0) dadosPieFinanceiro.add(new PieChart.Data("Receita (" + currency.format(totalReceita) + ")", totalReceita));
+            if (totalEstoque > 0) dadosPieFinanceiro.add(new PieChart.Data("Estoque (" + currency.format(totalEstoque) + ")", totalEstoque));
+        } else {
+            dadosPieFinanceiro.add(new PieChart.Data("Sem dados financeiros", 1));
         }
 
-        // Tenta escrever o arquivo
-        try (PrintWriter writer = new PrintWriter(file, "UTF-8")) {
-            
-            writer.write("\uFEFF"); // Adiciona o BOM do UTF-8 para Excel
-            
-            StringBuilder sb = new StringBuilder();
-            
-            // Cabeçalho do CSV (ATUALIZADO)
-            sb.append("ID;Safra (Ano);Cultura;Talhão;Área (ha);Data Colheita;Produção Total (Sacos);Produtividade (sc/ha);");
-            sb.append("Custo Total (R$);Receita Vendas (R$);Valor Estoque (R$);Lucro/Prejuízo (R$)\n");
+        instalarTooltipsPizza(dadosPieProducao, false);
+        instalarTooltipsPizza(dadosPieFinanceiro, true);
+    }
 
-            // Escreve os dados (usando a lista filtrada 'dadosTabelaHistorico')
-            for (SafraHistoricoInfo safra : dadosTabelaHistorico) {
-                sb.append(String.format(Locale.US, "%d;%s;\"%s\";\"%s\";%.2f;%s;%.2f;%.2f;%.2f;%.2f;%.2f;%.2f\n",
-                    safra.getId(),
-                    safra.getAnoInicio(),
-                    safra.getCultura().replace("\"", "\"\""),
-                    safra.getTalhaoNome().replace("\"", "\"\""),
-                    safra.getAreaHectares(),
-                    safra.getDataModificacao(), // Data da colheita
-                    safra.getProducaoTotalSacos(),
-                    safra.getProducaoSacosPorHectare(),
-                    safra.getCustoTotal(),
-                    safra.getReceitaTotal(),
-                    safra.getValorEmEstoque(),
-                    safra.getLucro()
-                ));
+    private void instalarTooltipsPizza(ObservableList<PieChart.Data> dados, boolean monetario) {
+        double total = dados.stream().mapToDouble(PieChart.Data::getPieValue).sum();
+        if (total <= 0) return;
+        Platform.runLater(() -> {
+            for (PieChart.Data d : dados) {
+                if (d.getNode() == null) continue;
+                double pct = (d.getPieValue() / total) * 100.0;
+                String valorStr = monetario ? currency.format(d.getPieValue()) : decimal.format(d.getPieValue()) + " sc";
+                Tooltip.install(d.getNode(), new Tooltip(String.format("%s — %s (%.1f%%)", d.getName(), valorStr, pct)));
+            }
+        });
+    }
+
+    // ─────────────────────────────────────────────────────────────────
+    // Exportar CSV
+    // ─────────────────────────────────────────────────────────────────
+    @FXML
+    private void handleExportarCsv() {
+        if (dadosTabela.isEmpty()) {
+            mostrarToast("⚠  Não há dados para exportar. Limpe os filtros ou aguarde o carregamento.", false);
+            return;
+        }
+
+        FileChooser fc = new FileChooser();
+        fc.setTitle("Salvar Relatório de Safras");
+        fc.setInitialFileName("Relatorio_Safras_" +
+            LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd")) + ".csv");
+        fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("CSV (*.csv)", "*.csv"));
+        File file = fc.showSaveDialog(tabelaHistorico.getScene().getWindow());
+        if (file == null) return;
+
+        try (PrintWriter w = new PrintWriter(file, "UTF-8")) {
+            w.write("\uFEFF"); // BOM para Excel
+            w.println("ID;Cultura;Safra (Ano);Talhão;Área (ha);Data Colheita;" +
+                      "Produção (kg);Produção (sc);Produtividade (sc/ha);" +
+                      "Custo Total (R$);Receita Vendas (R$);Valor Estoque (R$);Lucro/Prejuízo (R$)");
+
+            for (SafraHistoricoInfo s : dadosTabela) {
+                w.printf(Locale.US,
+                    "%d;\"%s\";\"%s\";\"%s\";%.2f;\"%s\";%.2f;%.2f;%.2f;%.2f;%.2f;%.2f;%.2f%n",
+                    s.getId(),
+                    s.getCultura().replace("\"","\"\""),
+                    s.getAnoInicio(),
+                    s.getTalhaoNome().replace("\"","\"\""),
+                    s.getAreaHectares(),
+                    s.getDataColheitaDisplay(),
+                    s.getProducaoTotalKg(),
+                    s.getProducaoTotalSacos(),
+                    s.getProducaoSacosPorHectare(),
+                    s.getCustoTotal(),
+                    s.getReceitaTotal(),
+                    s.getValorEmEstoque(),
+                    s.getLucro());
             }
 
-            writer.write(sb.toString());
-            AlertUtil.showInfo("Sucesso", "Relatório CSV (Filtrado) exportado com sucesso para:\n" + file.getAbsolutePath());
+            mostrarToast("✔  Relatório exportado com sucesso: " + file.getName(), true);
 
         } catch (IOException e) {
-            AlertUtil.showError("Erro ao Exportar", "Não foi possível gerar o arquivo CSV: " + e.getMessage());
-            e.printStackTrace();
+            LOG.log(Level.WARNING, "Erro ao exportar CSV de histórico.", e);
+            AlertUtil.showError("Erro ao Exportar",
+                "Não foi possível salvar o arquivo.\n" +
+                "Verifique se o arquivo não está aberto em outro programa.\n\n" +
+                "Erro: " + e.getMessage());
         }
     }
 
+    @FXML
+    private void handleExportarPdf() {
+        if (dadosTabela.isEmpty()) {
+            mostrarToast("⚠  Não há dados para exportar. Limpe os filtros ou aguarde o carregamento.", false);
+            return;
+        }
 
-    /**
-     * Atualiza o gráfico de linha (Produção Média por Safra)
-     */
-    private void atualizarChartProducaoMedia(List<SafraHistoricoInfo> safras) {
-        // Agrupa por Ano/Safra e calcula a média de sc/ha
-        Map<String, Double> mediaPorSafra = safras.stream()
-            .collect(Collectors.groupingBy(
-                SafraHistoricoInfo::getAnoInicio,
-                Collectors.averagingDouble(SafraHistoricoInfo::getProducaoSacosPorHectare)
-            ));
+        FileChooser fc = new FileChooser();
+        fc.setTitle("Salvar Histórico de Safras em PDF");
+        fc.setInitialFileName("Historico_Safras_" + LocalDate.now().format(dbDateFmt) + ".pdf");
+        fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("Arquivos PDF (*.pdf)", "*.pdf"));
+        File file = fc.showSaveDialog(tabelaHistorico.getScene().getWindow());
+        if (file == null) return;
 
-        XYChart.Series<String, Number> series = new XYChart.Series<>();
-        series.setName("Média (sc/ha)");
-
-        // Adiciona dados ao gráfico, ordenados por Ano/Safra
-        mediaPorSafra.entrySet().stream()
-            .sorted(Map.Entry.comparingByKey())
-            .forEach(entry -> {
-                series.getData().add(new XYChart.Data<>(entry.getKey(), entry.getValue()));
-            });
-
-        dadosChartProducaoMedia.setAll(series);
-    }
-
-    /**
-     * ATUALIZADO: Atualiza o gráfico de pizza (Produção Total por Cultura)
-     */
-    private void atualizarChartProducaoCultura(List<SafraHistoricoInfo> safras) {
-        // --- INÍCIO DA REVERSÃO ---
-        
-        // 1. Agrupa por Cultura e soma a produção total (em sacos)
-        Map<String, Double> producaoPorCultura = safras.stream()
-            .collect(Collectors.groupingBy(
-                SafraHistoricoInfo::getCultura,
-                Collectors.summingDouble(SafraHistoricoInfo::getProducaoTotalSacos)
-            ));
-
-        // 2. Limpa dados antigos
-        dadosChartCultura.clear();
-        
-        // 3. Adiciona novos dados
-        producaoPorCultura.entrySet().stream()
-            .sorted(Map.Entry.comparingByValue()) // Ordena para melhor visualização
-            .forEach(entry -> {
-                String nome = String.format("%s (%.0f sc)", entry.getKey(), entry.getValue());
-                dadosChartCultura.add(new PieChart.Data(nome, entry.getValue()));
-            });
-        
-        // --- FIM DA REVERSÃO ---
-    }
-    
-    // --- NOVOS Helpers de Formatação de Célula ---
-    
-    private void formatarColunaDecimal(TableColumn<SafraHistoricoInfo, Double> coluna) {
-        coluna.setCellFactory(col -> new TableCell<SafraHistoricoInfo, Double>() {
-            @Override
-            protected void updateItem(Double item, boolean empty) {
-                super.updateItem(item, empty);
-                if (empty || item == null || item == 0.0) {
-                    setText(null);
-                    setAlignment(Pos.CENTER_RIGHT);
-                } else {
-                    setText(decimalFormatter.format(item));
-                    setAlignment(Pos.CENTER_RIGHT);
-                }
+        try {
+            List<SafraInfo> safras = new ArrayList<>();
+            Map<Integer, SafraResumoFinanceiro> resumos = new LinkedHashMap<>();
+            for (SafraHistoricoInfo info : dadosTabela) {
+                safras.add(info.getBase());
+                resumos.put(info.getId(), info.toResumo());
             }
-        });
+            PdfReportService.gerarRelatorioHistoricoSafrasPdf(safras, resumos, file);
+            mostrarToast("✔  Relatório PDF gerado com sucesso: " + file.getName(), true);
+        } catch (IOException e) {
+            LOG.log(Level.WARNING, "Erro ao exportar PDF de histórico.", e);
+            AlertUtil.showError("Erro ao Exportar PDF", "Não foi possível gerar o PDF: " + e.getMessage());
+        }
     }
 
-    private void formatarColunaCurrency(TableColumn<SafraHistoricoInfo, Double> coluna, String tipo) {
-        coluna.setCellFactory(col -> new TableCell<SafraHistoricoInfo, Double>() {
-            @Override
-            protected void updateItem(Double item, boolean empty) {
-                super.updateItem(item, empty);
-                getStyleClass().removeAll("positivo-text", "negativo-text");
-                
-                if (empty || item == null) {
-                    setText(null);
-                } else {
-                    setText(currencyFormatter.format(item));
-                    setAlignment(Pos.CENTER_RIGHT);
-                    
-                    if (tipo.equals("balanco")) {
-                        if (item > 0) {
-                            getStyleClass().add("positivo-text");
-                        } else if (item < 0) {
-                            getStyleClass().add("negativo-text");
-                        }
-                    } else if (tipo.equals("positivo")) {
-                         getStyleClass().add("positivo-text");
-                    } else if (tipo.equals("negativo")) {
-                         getStyleClass().add("negativo-text");
-                    }
-                }
+    @FXML
+    private void handleExportarPdfIndividual() {
+        SafraHistoricoInfo sel = tabelaHistorico.getSelectionModel().getSelectedItem();
+        if (sel == null) {
+            mostrarToast("⚠  Selecione uma safra na tabela para gerar o PDF individual.", false);
+            return;
+        }
+
+        FileChooser fc = new FileChooser();
+        fc.setTitle("Salvar Relatório Detalhado da Safra (PDF)");
+        fc.setInitialFileName("Relatorio_Safra_" + sel.getId() + "_" + sel.getCultura().replace(" ", "_") + ".pdf");
+        fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("Arquivos PDF (*.pdf)", "*.pdf"));
+        File file = fc.showSaveDialog(tabelaHistorico.getScene().getWindow());
+        if (file == null) return;
+
+        try {
+            List<AtividadeSafra> atividades = atividadeSafraDAO.listAtividadesPorSafra(sel.getId());
+            Map<Integer, String> nomesInsumos = new HashMap<>();
+            for (EstoqueItem item : estoqueDAO.listEstoque()) {
+                nomesInsumos.put(item.getId(), item.getItemNome());
             }
+            PdfReportService.gerarRelatorioSafraPdf(sel.getBase(), atividades, nomesInsumos, sel.toResumo(), file);
+            mostrarToast("✔  PDF da safra gerado: " + file.getName(), true);
+        } catch (IOException | SQLException e) {
+            LOG.log(Level.WARNING, "Erro ao gerar PDF individual da safra.", e);
+            AlertUtil.showError("Erro ao Exportar PDF", "Não foi possível gerar o PDF: " + e.getMessage());
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────
+    // Loading
+    // ─────────────────────────────────────────────────────────────────
+    private void showLoading(boolean on) {
+        loadingIndicator.setVisible(on);
+        loadingIndicator.setManaged(on);
+        contentScrollPane.setDisable(on);
+        contentScrollPane.setOpacity(on ? 0.5 : 1.0);
+    }
+
+    // ─────────────────────────────────────────────────────────────────
+    // Toast de feedback rápido (aparece 3 s e some)
+    // ─────────────────────────────────────────────────────────────────
+    private void mostrarToast(String msg, boolean sucesso) {
+        if (sucesso) {
+            AlertUtil.showSuccessToast(msg);
+        } else {
+            AlertUtil.showWarningToast(msg);
+        }
+        if (lblToast == null) return;
+        lblToast.setText(msg);
+        lblToast.getStyleClass().removeAll("toast-sucesso","toast-aviso");
+        lblToast.getStyleClass().add(sucesso ? "toast-sucesso" : "toast-aviso");
+        lblToast.setVisible(true);
+        lblToast.setManaged(true);
+        lblToast.setOpacity(1.0);
+
+        // Fade out após 3 segundos
+        PauseTransition pause = new PauseTransition(Duration.seconds(3));
+        pause.setOnFinished(e -> {
+            FadeTransition fade = new FadeTransition(Duration.millis(600), lblToast);
+            fade.setFromValue(1.0);
+            fade.setToValue(0.0);
+            fade.setOnFinished(f -> { lblToast.setVisible(false); lblToast.setManaged(false); });
+            fade.play();
         });
+        pause.play();
+    }
+
+    // ─────────────────────────────────────────────────────────────────
+    // Factories de células
+    // ─────────────────────────────────────────────────────────────────
+    private TableCell<SafraHistoricoInfo, Double> cellDecimal(String unidade) {
+        return new TableCell<>() {
+            @Override
+            protected void updateItem(Double val, boolean empty) {
+                super.updateItem(val, empty);
+                if (empty || val == null) { setText(null); return; }
+                setText(decimal.format(val) + (unidade.isEmpty() ? "" : " " + unidade));
+                setAlignment(Pos.CENTER_RIGHT);
+            }
+        };
+    }
+
+    private TableCell<SafraHistoricoInfo, Double> cellCurrency(boolean alwaysColorPositive) {
+        return new TableCell<>() {
+            @Override
+            protected void updateItem(Double val, boolean empty) {
+                super.updateItem(val, empty);
+                getStyleClass().removeAll("positivo-text","negativo-text");
+                if (empty || val == null) { setText(null); return; }
+                setText(currency.format(val));
+                setAlignment(Pos.CENTER_RIGHT);
+                getStyleClass().add(alwaysColorPositive ? "positivo-text" : "negativo-text");
+            }
+        };
+    }
+
+    private TableCell<SafraHistoricoInfo, Double> cellLucro() {
+        return new TableCell<>() {
+            @Override
+            protected void updateItem(Double val, boolean empty) {
+                super.updateItem(val, empty);
+                getStyleClass().removeAll("positivo-text","negativo-text");
+                if (empty || val == null) { setText(null); return; }
+                setText(currency.format(val));
+                setAlignment(Pos.CENTER_RIGHT);
+                setStyle("-fx-font-weight: bold;");
+                if (val > 0)      getStyleClass().add("positivo-text");
+                else if (val < 0) getStyleClass().add("negativo-text");
+            }
+        };
+    }
+
+    // ─────────────────────────────────────────────────────────────────
+    // DTO de carregamento
+    // ─────────────────────────────────────────────────────────────────
+    private static class HistoricoPageData {
+        final List<SafraHistoricoInfo> safrasComFinanceiro;
+        final List<Talhao>             talhoes;
+        HistoricoPageData(List<SafraHistoricoInfo> s, List<Talhao> t) {
+            safrasComFinanceiro = s; talhoes = t;
+        }
     }
 }

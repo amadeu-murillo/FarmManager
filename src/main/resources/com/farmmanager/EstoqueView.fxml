@@ -1,178 +1,215 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<!-- 
-  IMPORTAÇÕES ATUALIZADAS:
-  - Adicionado StackPane (para sobrepor o loading)
-  - Adicionado ProgressIndicator (para o loading)
-  - Adicionado TabPane, Tab (para nova aba de histórico)
-  - Adicionado DatePicker (para filtros de data)
--->
-<?import javafx.scene.control.Button?>
-<?import javafx.scene.control.Label?>
-<?import javafx.scene.control.TableColumn?>
-<?import javafx.scene.control.TableView?>
-<?import javafx.scene.control.TextField?>
-<?import javafx.scene.layout.HBox?>
-<?import javafx.scene.layout.VBox?>
-<?import javafx.scene.layout.GridPane?>
-<?import javafx.scene.layout.ColumnConstraints?>
+<?import de.jensd.fx.glyphs.fontawesome.FontAwesomeIconView?>
 <?import javafx.geometry.Insets?>
-<?import javafx.scene.layout.StackPane?>
-<?import javafx.scene.control.ProgressIndicator?>
-<?import javafx.scene.control.TabPane?>
-<?import javafx.scene.control.Tab?>
-<?import javafx.scene.control.DatePicker?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
 
-
-<!-- 
-  Tela de Gestão de Estoque
-  ATUALIZADO: 
-  - O VBox principal agora está dentro de um StackPane.
-  - Um ProgressIndicator foi adicionado ao StackPane.
-  - ATUALIZADO: Adicionadas colunas de Fornecedor e Empresa.
-  - ATUALIZADO: Conteúdo principal movido para dentro de um TabPane.
-  - NOVO: Adicionada Aba "Histórico de Consumo" com filtros e nova tabela.
-  - ATUALIZADO: Texto da Aba 2 alterado para "Histórico Geral de Consumo".
+<!--
+  EstoqueView.fxml — Gestão de Insumos e Produtos
+  Melhorado com 4 KPI cards, filtro de estoque baixo, badge de situação,
+  coluna de estoque mínimo e exportação CSV do estoque atual.
 -->
-<StackPane xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.farmmanager.controller.EstoqueController">
+<StackPane
+    xmlns="http://javafx.com/javafx/17"
+    xmlns:fx="http://javafx.com/fxml/1"
+    fx:controller="com.farmmanager.controller.EstoqueController">
    <children>
-      <!-- VBox principal que contém todo o conteúdo da página -->
-      <!-- fx:id="contentVBox" permite ao controller desabilitá-lo durante o carregamento -->
-      <VBox fx:id="contentVBox" spacing="15.0">
-         <children>
-            <Label styleClass="content-title" text="Gestão de Insumos e Produtos" />
 
-            <!-- Painel de Resumo (Valor Total em Estoque) -->
-            <GridPane styleClass="card" hgap="20.0" vgap="10.0">
-               <padding>
-                  <Insets top="20" right="20" bottom="20" left="20" />
-               </padding>
-               <columnConstraints>
-                  <ColumnConstraints hgrow="ALWAYS" minWidth="10.0" prefWidth="100.0" />
-               </columnConstraints>
-               <children>
-                  <VBox spacing="5.0" GridPane.columnIndex="0">
-                     <children>
-                        <Label text="Valor Total em Estoque" styleClass="summary-label" />
-                        <Label fx:id="lblValorTotalEstoque" styleClass="summary-value" text="R$ 0,00" />
-                     </children>
+      <VBox fx:id="contentVBox" spacing="16.0">
+         <padding><Insets top="28" right="30" bottom="20" left="30" /></padding>
+
+         <!-- Cabeçalho -->
+         <HBox alignment="CENTER_LEFT" spacing="12.0">
+            <FontAwesomeIconView glyphName="ARCHIVE" size="1.8em" style="-fx-fill: #2D6A2F;" />
+            <VBox spacing="2.0">
+               <Label styleClass="content-title" text="Insumos e Estoque" />
+               <Label styleClass="summary-label"
+                      text="Controle de entrada, saída e consumo de insumos da propriedade" />
+            </VBox>
+         </HBox>
+
+         <!-- 4 KPI Cards -->
+         <HBox spacing="14.0">
+            <VBox styleClass="card" spacing="6.0" HBox.hgrow="ALWAYS">
+               <HBox spacing="10.0" alignment="CENTER_LEFT">
+                  <StackPane styleClass="kpi-icon-container, brown" alignment="CENTER">
+                     <FontAwesomeIconView glyphName="DOLLAR" size="1.4em" styleClass="kpi-icon" />
+                  </StackPane>
+                  <VBox spacing="2.0">
+                     <Label styleClass="card-title" text="Valor Total em Estoque" />
+                     <Label fx:id="lblValorTotalEstoque" styleClass="summary-value" text="R$ 0,00" />
                   </VBox>
-               </children>
-            </GridPane>
+               </HBox>
+            </VBox>
 
-            <!-- NOVO: TabPane para separar Estoque Atual de Histórico -->
-            <TabPane VBox.vgrow="ALWAYS" tabClosingPolicy="UNAVAILABLE">
-               <tabs>
-                  <!-- ABA 1: ESTOQUE ATUAL -->
-                  <Tab text="Estoque Atual">
-                     <content>
-                        <VBox spacing="10.0">
-                           <padding>
-                              <Insets top="10.0" />
-                           </padding>
-                           <!-- Painel de Filtros (Busca) -->
-                           <GridPane styleClass="filter-pane" hgap="10.0" vgap="10.0">
-                              <columnConstraints>
-                                 <ColumnConstraints hgrow="NEVER" />
-                                 <ColumnConstraints hgrow="ALWAYS" />
-                              </columnConstraints>
-                              <children>
-                                 <Label text="Buscar por nome:" style="-fx-font-weight: bold;" GridPane.columnIndex="0" GridPane.rowIndex="0" />
-                                 <TextField fx:id="filtroNome" promptText="Filtrar por nome do item..." GridPane.columnIndex="1" GridPane.rowIndex="0" />
-                              </children>
-                           </GridPane>
+            <VBox styleClass="card" spacing="6.0" HBox.hgrow="ALWAYS">
+               <HBox spacing="10.0" alignment="CENTER_LEFT">
+                  <StackPane styleClass="kpi-icon-container, green" alignment="CENTER">
+                     <FontAwesomeIconView glyphName="CUBES" size="1.4em" styleClass="kpi-icon" />
+                  </StackPane>
+                  <VBox spacing="2.0">
+                     <Label styleClass="card-title" text="Itens Cadastrados" />
+                     <Label fx:id="lblTotalItensEstoque" styleClass="summary-value" text="0" />
+                  </VBox>
+               </HBox>
+            </VBox>
 
-                           <!-- Toolbar de Ações -->
-                           <HBox styleClass="module-toolbar" style="-fx-padding-bottom: 0;">
-                              <children>
-                                 <!-- ATUALIZADO: onAction e text -->
-                                 <Button mnemonicParsing="false" onAction="#handleAdicionarItem" styleClass="module-button" text="+ Adicionar Item" />
-                                 <Button mnemonicParsing="false" onAction="#handleVenderItem" styleClass="module-button, success" text="Vender Item" />
-                                 <Button mnemonicParsing="false" onAction="#handleConsumirItem" styleClass="module-button, warning" text="Consumir Item (Uso Interno)" />
-                                 <Button mnemonicParsing="false" onAction="#handleEditarItem" styleClass="module-button" text="Editar Item" />
-                                 <Button mnemonicParsing="false" onAction="#handleRemoverItem" styleClass="module-button, danger" text="- Remover Item (Ajuste)" />
-                              </children>
-                           </HBox>
-                           
-                           <!-- Tabela de Estoque -->
-                           <TableView fx:id="tabelaEstoque" VBox.vgrow="ALWAYS">
-                              <columns>
-                                 <TableColumn fx:id="colItemId" prefWidth="50.0" text="ID" />
-                                 <TableColumn fx:id="colItemNome" prefWidth="250.0" text="Nome do Item" />
-                                 <TableColumn fx:id="colItemQtd" prefWidth="100.0" text="Quantidade" />
-                                 <TableColumn fx:id="colItemUnidade" prefWidth="80.0" text="Unidade" />
-                                 <TableColumn fx:id="colItemValorUnit" prefWidth="130.0" text="Valor Unitário (R$)" />
-                                 <TableColumn fx:id="colItemValorTotal" prefWidth="130.0" text="Valor Total (R$)" />
-                                 <!-- NOVAS COLUNAS -->
-                                 <TableColumn fx:id="colItemFornecedorNome" prefWidth="150.0" text="Fornecedor" />
-                                 <TableColumn fx:id="colItemFornecedorEmpresa" prefWidth="150.0" text="Empresa" />
-                                 <!-- FIM NOVAS COLUNAS -->
-                                 <TableColumn fx:id="colDataCriacao" prefWidth="160.0" text="Data Criação" />
-                                 <TableColumn fx:id="colDataModificacao" prefWidth="160.0" text="Última Modificação" />
-                              </columns>
-                           </TableView>
-                        </VBox>
-                     </content>
-                  </Tab>
-                  
-                  <!-- ABA 2: HISTÓRICO DE CONSUMO (ATUALIZADO) -->
-                  <Tab text="Histórico Geral de Consumo">
-                     <content>
-                        <VBox spacing="10.0">
-                           <padding>
-                              <Insets top="10.0" />
-                           </padding>
-                           <!-- Filtros do Histórico -->
-                           <GridPane styleClass="filter-pane" hgap="10.0" vgap="10.0">
-                              <columnConstraints>
-                                 <ColumnConstraints hgrow="ALWAYS" />
-                                 <ColumnConstraints hgrow="NEVER" />
-                                 <ColumnConstraints hgrow="NEVER" />
-                                 <ColumnConstraints hgrow="NEVER" />
-                                 <ColumnConstraints hgrow="NEVER" /> <!-- <<< CORREÇÃO AQUI: Adicionada a 5ª coluna -->
-                              </columnConstraints>
-                              <children>
-                                 <TextField fx:id="filtroHistoricoNome" promptText="Filtrar por nome do item..." GridPane.columnIndex="0" />
-                                 <DatePicker fx:id="filtroHistoricoDataInicio" promptText="Data Início" GridPane.columnIndex="1" />
-                                 <Label text="até" GridPane.columnIndex="2" />
-                                 <DatePicker fx:id="filtroHistoricoDataFim" promptText="Data Fim" GridPane.columnIndex="3" />
-                                 <Button fx:id="btnLimparHistorico" mnemonicParsing="false" onAction="#handleLimparFiltroHistorico" text="Limpar" GridPane.columnIndex="4" />
-                              </children>
-                           </GridPane>
-                           
-                           <!-- Botão de Exportar Histórico -->
-                           <HBox styleClass="module-toolbar" style="-fx-padding-bottom: 0;">
-                              <children>
-                                 <Button fx:id="btnExportarHistoricoCsv" mnemonicParsing="false" onAction="#handleExportarHistoricoCsv" styleClass="module-button, success" text="Exportar CSV (Filtrado)" />
-                              </children>
-                           </HBox>
-                           
-                           <!-- Tabela de Histórico -->
-                           <TableView fx:id="tabelaHistoricoConsumo" VBox.vgrow="ALWAYS">
-                              <columns>
-                                 <TableColumn fx:id="colHistData" prefWidth="120.0" text="Data" />
-                                 <TableColumn fx:id="colHistItem" prefWidth="250.0" text="Item Consumido" />
-                                 <TableColumn fx:id="colHistQtd" prefWidth="100.0" text="Qtd." />
-                                 <TableColumn fx:id="colHistUnidade" prefWidth="80.0" text="Unidade" />
-                                 <TableColumn fx:id="colHistDestino" prefWidth="300.0" text="Destino (Atividade)" />
-                                 <TableColumn fx:id="colHistSafra" prefWidth="200.0" text="Safra" />
-                              </columns>
-                           </TableView>
-                        </VBox>
-                     </content>
-                  </Tab>
-               </tabs>
-            </TabPane>
-            
-         </children>
+            <VBox styleClass="card" spacing="6.0" HBox.hgrow="ALWAYS">
+               <HBox spacing="10.0" alignment="CENTER_LEFT">
+                  <StackPane styleClass="kpi-icon-container, yellow" alignment="CENTER">
+                     <FontAwesomeIconView glyphName="EXCLAMATION_TRIANGLE" size="1.4em" styleClass="kpi-icon" />
+                  </StackPane>
+                  <VBox spacing="2.0">
+                     <Label styleClass="card-title" text="Estoque Baixo / Crítico" />
+                     <Label fx:id="lblItensEstoqueBaixo" styleClass="summary-value" text="0" />
+                  </VBox>
+               </HBox>
+            </VBox>
+
+            <VBox styleClass="card" spacing="6.0" HBox.hgrow="ALWAYS">
+               <HBox spacing="10.0" alignment="CENTER_LEFT">
+                  <StackPane styleClass="kpi-icon-container" alignment="CENTER">
+                     <FontAwesomeIconView glyphName="EXCHANGE" size="1.4em" styleClass="kpi-icon" />
+                  </StackPane>
+                  <VBox spacing="2.0">
+                     <Label styleClass="card-title" text="Movimentações Registradas" />
+                     <Label fx:id="lblTotalMovimentacoes" styleClass="summary-value" text="0" />
+                  </VBox>
+               </HBox>
+            </VBox>
+         </HBox>
+
+         <!-- Abas -->
+         <TabPane VBox.vgrow="ALWAYS" tabClosingPolicy="UNAVAILABLE">
+            <tabs>
+
+               <!-- ─── ABA 1: ESTOQUE ATUAL ─── -->
+               <Tab text="📦  Estoque Atual">
+                  <content>
+                     <VBox spacing="12.0">
+                        <padding><Insets top="14.0" /></padding>
+
+                        <!-- Toolbar de ações -->
+                        <HBox styleClass="module-toolbar" spacing="10.0" alignment="CENTER_LEFT">
+                           <Button mnemonicParsing="false" onAction="#handleAdicionarItem"
+                                   styleClass="module-button, success" text="+ Entrada de Insumo">
+                              <tooltip><Tooltip text="Registrar compra ou ajuste de estoque" /></tooltip>
+                           </Button>
+                           <Button fx:id="btnVenderItem" mnemonicParsing="false" onAction="#handleVenderItem"
+                                   styleClass="module-button" text="Vender">
+                              <tooltip><Tooltip text="Registrar saída por venda" /></tooltip>
+                           </Button>
+                           <Button fx:id="btnConsumirItem" mnemonicParsing="false" onAction="#handleConsumirItem"
+                                   styleClass="module-button, warning" text="Consumo Interno">
+                              <tooltip><Tooltip text="Usar insumo na propriedade (sem venda)" /></tooltip>
+                           </Button>
+                           <Region HBox.hgrow="ALWAYS" />
+                           <Button fx:id="btnEditarItem" mnemonicParsing="false" onAction="#handleEditarItem"
+                                   styleClass="module-button, secondary" text="✏  Editar">
+                              <tooltip><Tooltip text="Editar dados do item selecionado" /></tooltip>
+                           </Button>
+                           <Button fx:id="btnRemoverItem" mnemonicParsing="false" onAction="#handleRemoverItem"
+                                   styleClass="module-button, danger" text="🗑  Remover">
+                              <tooltip><Tooltip text="Remover item do estoque (ajuste manual)" /></tooltip>
+                           </Button>
+                           <Button fx:id="btnExportarEstoqueCsv" mnemonicParsing="false" onAction="#handleExportarEstoqueCsv"
+                                   styleClass="module-button, success" text="⬇  Exportar CSV">
+                              <tooltip><Tooltip text="Exportar estoque filtrado para CSV" /></tooltip>
+                           </Button>
+                        </HBox>
+
+                        <!-- Filtro de busca -->
+                        <HBox styleClass="filter-pane" spacing="12.0" alignment="CENTER_LEFT">
+                           <FontAwesomeIconView glyphName="SEARCH" size="1em" style="-fx-fill: #6A8A6A;" />
+                           <Label text="Buscar:" style="-fx-font-weight: bold; -fx-font-size: 13px;" />
+                           <TextField fx:id="filtroNome" promptText="Digite o nome do insumo, fornecedor ou empresa..."
+                                      HBox.hgrow="ALWAYS" />
+                           <CheckBox fx:id="chkSomenteBaixo" text="Somente estoque baixo" />
+                           <Button mnemonicParsing="false" onAction="#handleLimparFiltroEstoque"
+                                   styleClass="module-button, secondary" text="Limpar" />
+                        </HBox>
+
+                        <!-- Tabela de Estoque -->
+                        <TableView fx:id="tabelaEstoque" VBox.vgrow="ALWAYS" minHeight="280.0">
+                           <columns>
+                              <TableColumn fx:id="colItemId" prefWidth="50.0" text="ID" />
+                              <TableColumn fx:id="colItemNome" prefWidth="210.0" text="Nome do Insumo/Produto" />
+                              <TableColumn fx:id="colItemQtd" prefWidth="95.0" text="Quantidade" />
+                              <TableColumn fx:id="colItemUnidade" prefWidth="75.0" text="Unidade" />
+                              <TableColumn fx:id="colItemMinimo" prefWidth="90.0" text="Mínimo" />
+                              <TableColumn fx:id="colItemStatus" prefWidth="105.0" text="Situação" />
+                              <TableColumn fx:id="colItemValorUnit" prefWidth="125.0" text="Valor Unit. (R$)" />
+                              <TableColumn fx:id="colItemValorTotal" prefWidth="125.0" text="Valor Total (R$)" />
+                              <TableColumn fx:id="colItemFornecedorNome" prefWidth="135.0" text="Fornecedor" />
+                              <TableColumn fx:id="colItemFornecedorEmpresa" prefWidth="135.0" text="Empresa" />
+                              <TableColumn fx:id="colDataCriacao" prefWidth="145.0" text="Cadastrado em" />
+                              <TableColumn fx:id="colDataModificacao" prefWidth="145.0" text="Última Atualização" />
+                           </columns>
+                        </TableView>
+
+                        <HBox alignment="CENTER_LEFT" spacing="12.0">
+                           <Label styleClass="summary-label"
+                                  text="💡 Linhas em amarelo = estoque abaixo do limite mínimo  |  Duplo clique = Editar  |  F5 = Atualizar  |  Del = Remover" />
+                           <Region HBox.hgrow="ALWAYS" />
+                           <Label fx:id="lblResumoEstoque" styleClass="summary-label" style="-fx-font-weight: bold;" text="0 itens exibidos" />
+                        </HBox>
+                     </VBox>
+                  </content>
+               </Tab>
+
+               <!-- ─── ABA 2: HISTÓRICO DE CONSUMO ─── -->
+               <Tab text="📋  Histórico de Movimentações">
+                  <content>
+                     <VBox spacing="12.0">
+                        <padding><Insets top="14.0" /></padding>
+
+                        <!-- Filtros do histórico -->
+                        <HBox styleClass="filter-pane" spacing="12.0" alignment="CENTER_LEFT">
+                           <FontAwesomeIconView glyphName="SEARCH" size="1em" style="-fx-fill: #6A8A6A;" />
+                           <TextField fx:id="filtroHistoricoNome"
+                                      promptText="Filtrar por nome do insumo..."
+                                      HBox.hgrow="ALWAYS" />
+                           <Label text="De:" style="-fx-font-weight: bold;" />
+                           <DatePicker fx:id="filtroHistoricoDataInicio" promptText="Data início" prefWidth="140.0" />
+                           <Label text="Até:" style="-fx-font-weight: bold;" />
+                           <DatePicker fx:id="filtroHistoricoDataFim" promptText="Data fim" prefWidth="140.0" />
+                           <Button fx:id="btnLimparHistorico" mnemonicParsing="false"
+                                   onAction="#handleLimparFiltroHistorico"
+                                   styleClass="module-button, secondary" text="Limpar Filtros" />
+                        </HBox>
+
+                        <!-- Ação de exportação -->
+                        <HBox alignment="CENTER_RIGHT">
+                           <Button fx:id="btnExportarHistoricoCsv" mnemonicParsing="false"
+                                   onAction="#handleExportarHistoricoCsv"
+                                   styleClass="module-button, success" text="⬇  Exportar para Excel (CSV)">
+                              <tooltip><Tooltip text="Exportar a lista filtrada para abrir no Excel" /></tooltip>
+                           </Button>
+                        </HBox>
+
+                        <!-- Tabela de Histórico -->
+                        <TableView fx:id="tabelaHistoricoConsumo" VBox.vgrow="ALWAYS" minHeight="300.0">
+                           <columns>
+                              <TableColumn fx:id="colHistData" prefWidth="110.0" text="Data" />
+                              <TableColumn fx:id="colHistItem" prefWidth="220.0" text="Insumo Usado" />
+                              <TableColumn fx:id="colHistQtd" prefWidth="90.0" text="Quantidade" />
+                              <TableColumn fx:id="colHistUnidade" prefWidth="80.0" text="Unidade" />
+                              <TableColumn fx:id="colHistDestino" prefWidth="280.0" text="Motivo / Destino" />
+                              <TableColumn fx:id="colHistSafra" prefWidth="200.0" text="Safra Relacionada" />
+                           </columns>
+                        </TableView>
+                     </VBox>
+                  </content>
+               </Tab>
+
+            </tabs>
+         </TabPane>
       </VBox>
-      
-      <!-- 
-        NOVO: Indicador de Carregamento 
-        - Fica centralizado dentro do StackPane, acima do VBox.
-        - managed="false" e visible="false" por padrão.
-      -->
-      <ProgressIndicator fx:id="loadingIndicator" maxHeight="60.0" maxWidth="60.0" managed="false" visible="false" />
-      
+
+      <!-- Indicador de carregamento -->
+      <ProgressIndicator fx:id="loadingIndicator"
+                         maxHeight="64.0" maxWidth="64.0"
+                         managed="false" visible="false" />
    </children>
 </StackPane>

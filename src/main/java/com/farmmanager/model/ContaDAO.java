@@ -1,227 +1,282 @@
 package com.farmmanager.model;
 
+import com.farmmanager.util.AppConstants;
 import com.farmmanager.util.DateTimeUtil;
+
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement; 
+import java.sql.Statement;
+import java.sql.Types;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 /**
- * NOVO: DAO para gerenciar a tabela 'contas' (Contas a Pagar/Receber).
- * ATUALIZADO: Adicionado updateConta.
- * ATUALIZADO: Adicionados métodos para alertas de dashboard (Vencidas, A Vencer).
- * ATUALIZADO: Adicionados campos de fornecedor.
- * ATUALIZADO: Adicionado listContasPorDescricaoLike para o balanço de safras.
- * ATUALIZADO: Revertido SQL de data para sintaxe do SQLite.
+ * DAO para a tabela 'contas' (Contas a Pagar/Receber).
+ * Suporta parcelamento automático com precisão de centavos, transações externas
+ * e liquidação atômica com vínculo ao lançamento financeiro.
  */
 public class ContaDAO {
 
-    /**
-     * Adiciona uma nova conta (pagar/receber).
-     */
     public boolean addConta(Conta conta) throws SQLException {
-        String sql = "INSERT INTO contas(descricao, valor, data_vencimento, tipo, status, fornecedor_nome, fornecedor_empresa, data_criacao) VALUES(?, ?, ?, ?, ?, ?, ?, ?)";
-        try (Connection conn = Database.getConnection();
-             PreparedStatement pstmt = conn.prepareStatement(sql)) {
-            
-            pstmt.setString(1, conta.getDescricao());
-            pstmt.setDouble(2, conta.getValor()); // Valor é sempre positivo
-            pstmt.setString(3, conta.getDataVencimento());
-            pstmt.setString(4, conta.getTipo());
-            pstmt.setString(5, conta.getStatus());
-            pstmt.setString(6, conta.getFornecedorNome()); // NOVO
-            pstmt.setString(7, conta.getFornecedorEmpresa()); // NOVO
-            pstmt.setString(8, DateTimeUtil.getCurrentTimestamp());
-            
-            return pstmt.executeUpdate() > 0;
+        try (Connection conn = Database.getConnection()) {
+            return addConta(conn, conta);
+        }
+    }
+
+    public boolean addConta(Connection conn, Conta conta) throws SQLException {
+        String sql = "INSERT INTO contas(descricao, valor, data_vencimento, tipo, status," +
+                     " fornecedor_nome, fornecedor_empresa, data_criacao, safra_id, categoria," +
+                     " parcela_atual, total_parcelas, grupo_parcelamento)" +
+                     " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, conta.getDescricao());
+            ps.setDouble(2, conta.getValor());
+            ps.setString(3, conta.getDataVencimento());
+            ps.setString(4, conta.getTipo());
+            ps.setString(5, conta.getStatus());
+            ps.setString(6, conta.getFornecedorNome());
+            ps.setString(7, conta.getFornecedorEmpresa());
+            ps.setString(8, DateTimeUtil.getCurrentTimestamp());
+            if (conta.getSafraId() != null) {
+                ps.setInt(9, conta.getSafraId());
+            } else {
+                ps.setNull(9, Types.INTEGER);
+            }
+            ps.setString(10, conta.getCategoria() != null ? conta.getCategoria() : "Geral");
+            ps.setInt(11, conta.getParcelaAtual() > 0 ? conta.getParcelaAtual() : 1);
+            ps.setInt(12, conta.getTotalParcelas() > 0 ? conta.getTotalParcelas() : 1);
+            ps.setString(13, conta.getGrupoParcelamento());
+            return ps.executeUpdate() > 0;
         }
     }
 
     /**
-     * Remove uma conta.
+     * Cria contas parceladas em N parcelas mensais com divisão exata em centavos.
      */
+    public void addContasParceladas(Conta base, int totalParcelas) throws SQLException {
+        Database.inTransaction(conn -> {
+            addContasParceladas(conn, base, totalParcelas);
+            return null;
+        });
+    }
+
+    public void addContasParceladas(Connection conn, Conta base, int totalParcelas) throws SQLException {
+        if (totalParcelas <= 1) {
+            base.setParcelaAtual(1);
+            base.setTotalParcelas(1);
+            addConta(conn, base);
+            return;
+        }
+
+        long totalCents = Math.round(base.getValor() * 100.0);
+        long baseCents = totalCents / totalParcelas;
+        long remainder = totalCents - (baseCents * totalParcelas);
+        String grupo = UUID.randomUUID().toString();
+        LocalDate vencBase = LocalDate.parse(base.getDataVencimento());
+
+        for (int i = 0; i < totalParcelas; i++) {
+            long cents = (i == totalParcelas - 1) ? baseCents + remainder : baseCents;
+            double parcelaValor = cents / 100.0;
+            String descParcela = base.getDescricao() + " (" + (i + 1) + "/" + totalParcelas + ")";
+            String venc = vencBase.plusMonths(i).toString();
+
+            Conta parcela = new Conta(
+                descParcela,
+                parcelaValor,
+                venc,
+                base.getTipo(),
+                base.getStatus(),
+                base.getFornecedorNome(),
+                base.getFornecedorEmpresa()
+            );
+            parcela.setSafraId(base.getSafraId());
+            parcela.setCategoria(base.getCategoria());
+            parcela.setParcelaAtual(i + 1);
+            parcela.setTotalParcelas(totalParcelas);
+            parcela.setGrupoParcelamento(grupo);
+            addConta(conn, parcela);
+        }
+    }
+
     public boolean removerConta(int id) throws SQLException {
         String sql = "DELETE FROM contas WHERE id = ?";
         try (Connection conn = Database.getConnection();
-             PreparedStatement pstmt = conn.prepareStatement(sql)) {
-            
-            pstmt.setInt(1, id);
-            return pstmt.executeUpdate() > 0;
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, id);
+            return ps.executeUpdate() > 0;
         }
     }
 
-    /**
-     * NOVO: Atualiza os dados de uma conta pendente.
-     */
     public boolean updateConta(Conta conta) throws SQLException {
-        String sql = "UPDATE contas SET descricao = ?, valor = ?, data_vencimento = ?, tipo = ?, "
-                   + "fornecedor_nome = ?, fornecedor_empresa = ? "
-                   + "WHERE id = ? AND status = 'pendente'";
+        String sql = "UPDATE contas SET descricao=?, valor=?, data_vencimento=?, tipo=?," +
+                     " fornecedor_nome=?, fornecedor_empresa=?, categoria=? WHERE id=? AND status='pendente'";
         try (Connection conn = Database.getConnection();
-             PreparedStatement pstmt = conn.prepareStatement(sql)) {
-            
-            pstmt.setString(1, conta.getDescricao());
-            pstmt.setDouble(2, conta.getValor());
-            pstmt.setString(3, conta.getDataVencimento());
-            pstmt.setString(4, conta.getTipo());
-            pstmt.setString(5, conta.getFornecedorNome()); // NOVO
-            pstmt.setString(6, conta.getFornecedorEmpresa()); // NOVO
-            pstmt.setInt(7, conta.getId());
-            
-            return pstmt.executeUpdate() > 0;
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, conta.getDescricao());
+            ps.setDouble(2, conta.getValor());
+            ps.setString(3, conta.getDataVencimento());
+            ps.setString(4, conta.getTipo());
+            ps.setString(5, conta.getFornecedorNome());
+            ps.setString(6, conta.getFornecedorEmpresa());
+            ps.setString(7, conta.getCategoria() != null ? conta.getCategoria() : "Geral");
+            ps.setInt(8, conta.getId());
+            return ps.executeUpdate() > 0;
         }
     }
 
     /**
-     * "Liquida" uma conta:
-     * 1. Atualiza o status da conta para "pago".
-     * 2. Cria uma transação correspondente no 'financeiro'.
+     * Liquida uma conta atomicamente:
+     * 1. Insere transação no financeiro vinculada por conta_id, safra_id, categoria e fornecedor.
+     * 2. Atualiza status para 'pago'.
      */
     public boolean liquidarConta(int id, String dataPagamento) throws SQLException {
-        // 1. Buscar a conta
-        Conta conta = getContaById(id);
-        if (conta == null || conta.getStatus().equals("pago")) {
-            throw new SQLException("Conta não encontrada ou já foi paga.");
-        }
-
-        // 2. Definir a transação
-        double valorTransacao = conta.getTipo().equals("pagar") ? -conta.getValor() : conta.getValor();
-        String tipoTransacao = conta.getTipo().equals("pagar") ? "despesa" : "receita";
-        
-        // Adiciona info do fornecedor na descrição do financeiro
-        String descTransacao = "Liquidação: " + conta.getDescricao();
-        if (conta.getFornecedorNome() != null && !conta.getFornecedorNome().isEmpty()) {
-            descTransacao += " (Fornec: " + conta.getFornecedorNome() + ")";
-        }
-
-        Transacao transacao = new Transacao(descTransacao, valorTransacao, dataPagamento, tipoTransacao);
-        
-        String sqlUpdateConta = "UPDATE contas SET status = 'pago' WHERE id = ?";
-        
-        Connection conn = null;
-        try {
-            conn = Database.getConnection();
-            conn.setAutoCommit(false); // Inicia transação
-
-            // 3. Adiciona no financeiro
-            FinanceiroDAO financeiroDAO = new FinanceiroDAO();
-            // Como o FinanceiroDAO não está preparado para isso, vamos chamá-lo fora da transação
-            // (idealmente, o addTransacao receberia a conexão)
-            
-            // ATUALIZAÇÃO: Para simplificar, vamos fazer as duas operações separadas
-            // Se o primeiro falhar, o segundo não executa.
-            
-            // 1. Adiciona no financeiro
-            financeiroDAO.addTransacao(transacao);
-            
-            // 2. Atualiza o status da conta
-            try (PreparedStatement pstmtUpdate = conn.prepareStatement(sqlUpdateConta)) {
-                pstmtUpdate.setInt(1, id);
-                pstmtUpdate.executeUpdate();
+        return Database.inTransaction(conn -> {
+            Conta conta = getContaById(conn, id);
+            if (conta == null || AppConstants.STATUS_CONTA_PAGO.equals(conta.getStatus())) {
+                throw new SQLException("Conta não encontrada ou já foi paga.");
             }
 
-            conn.commit(); // Efetiva (apenas o update, neste caso)
+            double valorTransacao = AppConstants.TIPO_PAGAR.equals(conta.getTipo())
+                ? -conta.getValor() : conta.getValor();
+            String tipoTransacao = AppConstants.TIPO_PAGAR.equals(conta.getTipo())
+                ? AppConstants.TIPO_DESPESA : AppConstants.TIPO_RECEITA;
+
+            String descTransacao = "Liquidação: " + conta.getDescricao();
+            if (conta.getFornecedorNome() != null && !conta.getFornecedorNome().isBlank()) {
+                descTransacao += " (Fornec: " + conta.getFornecedorNome() + ")";
+            }
+
+            Transacao t = new Transacao(
+                descTransacao,
+                valorTransacao,
+                dataPagamento,
+                tipoTransacao,
+                conta.getCategoria(),
+                conta.getFornecedorNome(),
+                conta.getFornecedorEmpresa()
+            );
+            t.setSafraId(conta.getSafraId());
+            t.setContaId(conta.getId());
+
+            new FinanceiroDAO().addTransacao(conn, t);
+
+            String sqlUpdateConta = "UPDATE contas SET status='pago' WHERE id=?";
+            try (PreparedStatement psConta = conn.prepareStatement(sqlUpdateConta)) {
+                psConta.setInt(1, id);
+                psConta.executeUpdate();
+            }
             return true;
-            
-        } catch (SQLException e) {
-            if (conn != null) {
-                conn.rollback();
-            }
-            throw e;
-        } finally {
-            if (conn != null) {
-                conn.setAutoCommit(true);
-                conn.close();
-            }
+        });
+    }
+
+    public Conta getContaById(int id) throws SQLException {
+        try (Connection conn = Database.getConnection()) {
+            return getContaById(conn, id);
         }
     }
 
-    /**
-     * Busca uma conta pelo ID.
-     */
-    public Conta getContaById(int id) throws SQLException {
+    private Conta getContaById(Connection conn, int id) throws SQLException {
         String sql = "SELECT * FROM contas WHERE id = ?";
-        try (Connection conn = Database.getConnection();
-             PreparedStatement pstmt = conn.prepareStatement(sql)) {
-            
-            pstmt.setInt(1, id);
-            try (ResultSet rs = pstmt.executeQuery()) {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
-                    return mapRowToConta(rs);
+                    return mapRow(rs);
                 }
             }
         }
         return null;
     }
 
-    /**
-     * Lista as contas com base no status.
-     * @param statusFiltro "pendente", "pago", ou "todos"
-     */
     public List<Conta> listContas(String statusFiltro) throws SQLException {
         List<Conta> contas = new ArrayList<>();
         String sql;
-        
         switch (statusFiltro.toLowerCase()) {
             case "pendente":
-                sql = "SELECT * FROM contas WHERE status = 'pendente' ORDER BY data_vencimento ASC";
+                sql = "SELECT * FROM contas WHERE status='pendente' ORDER BY data_vencimento ASC";
                 break;
             case "pago":
-                sql = "SELECT * FROM contas WHERE status = 'pago' ORDER BY data_vencimento DESC";
+                sql = "SELECT * FROM contas WHERE status='pago' ORDER BY data_vencimento DESC";
                 break;
-            default: // "todos"
+            default:
                 sql = "SELECT * FROM contas ORDER BY data_vencimento ASC";
-                break;
         }
-
         try (Connection conn = Database.getConnection();
-             Statement stmt = conn.createStatement(); 
+             Statement stmt = conn.createStatement();
              ResultSet rs = stmt.executeQuery(sql)) {
-
             while (rs.next()) {
-                contas.add(mapRowToConta(rs));
+                contas.add(mapRow(rs));
             }
         }
         return contas;
     }
 
-    /**
-     * NOVO: Retorna uma lista de contas (pagar/receber) onde a descrição começa com o texto.
-     * Usado pelo SafrasController para encontrar vendas a prazo.
-     */
     public List<Conta> listContasPorDescricaoLike(String partialDesc) throws SQLException {
         List<Conta> contas = new ArrayList<>();
-        // Busca por contas que COMECEM com o prefixo
         String sql = "SELECT * FROM contas WHERE descricao LIKE ? ORDER BY data_vencimento ASC";
-        
         try (Connection conn = Database.getConnection();
-             PreparedStatement pstmt = conn.prepareStatement(sql)) {
-            
-            pstmt.setString(1, partialDesc + "%"); 
-            
-            try (ResultSet rs = pstmt.executeQuery()) {
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, partialDesc + "%");
+            try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    contas.add(mapRowToConta(rs)); // Reusa o helper existente
+                    contas.add(mapRow(rs));
                 }
             }
         }
         return contas;
     }
 
-    /**
-     * Calcula o total pendente (a pagar ou a receber).
-     */
-    public double getTotalPendente(String tipo) throws SQLException {
-        String sql = "SELECT SUM(valor) AS total FROM contas WHERE status = 'pendente' AND tipo = ?";
+    public double getReceitaContasPorSafra(int safraId, String legacyPrefix) throws SQLException {
+        String sql = (legacyPrefix != null && !legacyPrefix.isBlank())
+            ? "SELECT COALESCE(SUM(valor), 0) AS total FROM contas WHERE tipo = 'receber' " +
+              "AND (safra_id = ? OR (safra_id IS NULL AND descricao LIKE ?))"
+            : "SELECT COALESCE(SUM(valor), 0) AS total FROM contas WHERE tipo = 'receber' AND safra_id = ?";
         try (Connection conn = Database.getConnection();
-             PreparedStatement pstmt = conn.prepareStatement(sql)) {
-            
-            pstmt.setString(1, tipo); // "pagar" ou "receber"
-            
-            try (ResultSet rs = pstmt.executeQuery()) {
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, safraId);
+            if (legacyPrefix != null && !legacyPrefix.isBlank()) {
+                ps.setString(2, legacyPrefix + "%");
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return rs.getDouble("total");
+                }
+            }
+        }
+        return 0.0;
+    }
+
+    public List<Conta> listVendasAPrazoPorSafra(int safraId, String legacyPrefix) throws SQLException {
+        List<Conta> contas = new ArrayList<>();
+        String sql = (legacyPrefix != null && !legacyPrefix.isBlank())
+            ? "SELECT * FROM contas WHERE tipo = 'receber' " +
+              "AND (safra_id = ? OR (safra_id IS NULL AND descricao LIKE ?)) ORDER BY data_vencimento ASC"
+            : "SELECT * FROM contas WHERE tipo = 'receber' AND safra_id = ? ORDER BY data_vencimento ASC";
+        try (Connection conn = Database.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, safraId);
+            if (legacyPrefix != null && !legacyPrefix.isBlank()) {
+                ps.setString(2, legacyPrefix + "%");
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    contas.add(mapRow(rs));
+                }
+            }
+        }
+        return contas;
+    }
+
+    public double getTotalPendente(String tipo) throws SQLException {
+        String sql = "SELECT SUM(valor) AS total FROM contas WHERE status='pendente' AND tipo=?";
+        try (Connection conn = Database.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, tipo);
+            try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
                     return rs.getDouble("total");
                 }
@@ -231,57 +286,45 @@ public class ContaDAO {
     }
 
     /**
-     * NOVO: Retorna a contagem de contas pendentes VENCIDAS.
-     * @return A contagem de contas.
-     * @throws SQLException
+     * Soma contas pendentes do tipo informado com vencimento até a dataLimite (inclusive vencidas).
      */
+    public double getTotalPendenteAteData(String tipo, LocalDate dataLimite) throws SQLException {
+        String sql = "SELECT COALESCE(SUM(valor), 0) AS total FROM contas " +
+                     "WHERE status = 'pendente' AND tipo = ? AND data_vencimento <= ?";
+        try (Connection conn = Database.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, tipo);
+            ps.setString(2, dataLimite.toString());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return rs.getDouble("total");
+                }
+            }
+        }
+        return 0.0;
+    }
+
     public int getContagemContasVencidas() throws SQLException {
-        // SQL do SQLite para comparar datas. date('now') é hoje.
-        String sql = "SELECT COUNT(*) AS total FROM contas WHERE status = 'pendente' " +
-                     "AND data_vencimento < date('now')"; // REVERTIDO PARA SQLITE
-        
-        // NOVO: SQL alterado para PostgreSQL (AGORA COMENTADO)
-        // String sql = "SELECT COUNT(*) AS total FROM contas WHERE status = 'pendente' " +
-        //              "AND data_vencimento::date < CURRENT_DATE";
-        
+        String sql = "SELECT COUNT(*) AS total FROM contas WHERE status='pendente'" +
+                     " AND data_vencimento < date('now')";
         try (Connection conn = Database.getConnection();
-             PreparedStatement pstmt = conn.prepareStatement(sql)) {
-            
-            try (ResultSet rs = pstmt.executeQuery()) {
-                if (rs.next()) {
-                    return rs.getInt("total");
-                }
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            if (rs.next()) {
+                return rs.getInt("total");
             }
         }
         return 0;
     }
 
-
-    /**
-     * NOVO: Retorna a contagem de contas pendentes a vencer em um determinado
-     * número de dias.
-     * @param dias O número de dias a partir de hoje (ex: 7 para a próxima semana).
-     * @return A contagem de contas.
-     * @throws SQLException
-     */
     public int getContagemContasAVencer(int dias) throws SQLException {
-        // SQL do SQLite para comparar datas. date('now') é hoje.
-        String sql = "SELECT COUNT(*) AS total FROM contas WHERE status = 'pendente' " +
-                     "AND data_vencimento >= date('now') " +
-                     "AND data_vencimento <= date('now', '+' || ? || ' days')"; // REVERTIDO PARA SQLITE
-        
-        // NOVO: SQL alterado para PostgreSQL (AGORA COMENTADO)
-        // String sql = "SELECT COUNT(*) AS total FROM contas WHERE status = 'pendente' " +
-        //              "AND data_vencimento::date >= CURRENT_DATE " +
-        //              "AND data_vencimento::date <= (CURRENT_DATE + ? * INTERVAL '1 day')";
-        
+        String sql = "SELECT COUNT(*) AS total FROM contas WHERE status='pendente'" +
+                     " AND data_vencimento >= date('now')" +
+                     " AND data_vencimento <= date('now', '+' || ? || ' days')";
         try (Connection conn = Database.getConnection();
-             PreparedStatement pstmt = conn.prepareStatement(sql)) {
-            
-            pstmt.setString(1, String.valueOf(dias)); // REVERTIDO PARA SQLITE
-            // pstmt.setInt(1, dias); // NOVO: PostgreSQL espera um INT para o '?' no INTERVAL
-            
-            try (ResultSet rs = pstmt.executeQuery()) {
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, String.valueOf(dias));
+            try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
                     return rs.getInt("total");
                 }
@@ -290,8 +333,13 @@ public class ContaDAO {
         return 0;
     }
 
-    // Helper para mapear o ResultSet
-    private Conta mapRowToConta(ResultSet rs) throws SQLException {
+    // --- Helpers ---
+    private Conta mapRow(ResultSet rs) throws SQLException {
+        Object safraObj = rs.getObject("safra_id");
+        Integer safraId = safraObj != null ? ((Number) safraObj).intValue() : null;
+        int parcelaAtual = rs.getInt("parcela_atual");
+        int totalParcelas = rs.getInt("total_parcelas");
+
         return new Conta(
             rs.getInt("id"),
             rs.getString("descricao"),
@@ -299,9 +347,14 @@ public class ContaDAO {
             rs.getString("data_vencimento"),
             rs.getString("tipo"),
             rs.getString("status"),
-            rs.getString("fornecedor_nome"), // NOVO
-            rs.getString("fornecedor_empresa"), // NOVO
-            rs.getString("data_criacao")
+            rs.getString("fornecedor_nome"),
+            rs.getString("fornecedor_empresa"),
+            rs.getString("data_criacao"),
+            safraId,
+            rs.getString("categoria"),
+            parcelaAtual > 0 ? parcelaAtual : 1,
+            totalParcelas > 0 ? totalParcelas : 1,
+            rs.getString("grupo_parcelamento")
         );
     }
 }

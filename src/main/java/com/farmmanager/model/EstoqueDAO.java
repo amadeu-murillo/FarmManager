@@ -1,334 +1,295 @@
 package com.farmmanager.model;
 
-import com.farmmanager.util.DateTimeUtil; 
+import com.farmmanager.util.AppConstants;
+import com.farmmanager.util.DateTimeUtil;
+
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.sql.Types;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * ATUALIZADO:
- * - addEstoque (INSERT e UPDATE) agora inclui fornecedor_nome e fornecedor_empresa.
- * - updateEstoqueItem agora inclui fornecedor_nome e fornecedor_empresa.
- * - listEstoque, getItemById, getEstoqueItemPorNome agora leem os novos campos.
+ * DAO para a tabela 'estoque'.
+ * Suporta operações dentro de transações externas (Connection) e estoque mínimo por item.
  */
 public class EstoqueDAO {
 
-    // NOVO: Limite para alerta de estoque baixo (replicado do EstoqueController)
-    private static final double LIMITE_BAIXO_ESTOQUE = 10.0;
-
-    /**
-     * Adiciona um item ao estoque.
-     * Se o item (pelo nome) já existir, atualiza a quantidade,
-     * o valor total e recalcula o valor unitário (custo médio ponderado).
-     * Se for um novo item, insere.
-     * NOVO: Atualiza data_modificacao ou insere data_criacao/data_modificacao.
-     * ATUALIZADO: Atualiza dados do fornecedor no INSERT e UPDATE.
-     */
     public boolean addEstoque(EstoqueItem item) throws SQLException {
-        String sqlSelect = "SELECT id, quantidade, valor_total FROM estoque WHERE item_nome = ?";
-        // NOVO: SQLs atualizados
-        String sqlUpdate = "UPDATE estoque SET quantidade = ?, valor_total = ?, valor_unitario = ?, "
-                         + "fornecedor_nome = ?, fornecedor_empresa = ?, data_modificacao = ? WHERE id = ?";
-        String sqlInsert = "INSERT INTO estoque (item_nome, quantidade, unidade, valor_unitario, valor_total, "
-                         + "fornecedor_nome, fornecedor_empresa, data_criacao, data_modificacao) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        return Database.inTransaction(conn -> addEstoque(conn, item));
+    }
 
-        try (Connection conn = Database.getConnection()) {
-            conn.setAutoCommit(false); // Inicia transação
-            
-            String now = DateTimeUtil.getCurrentTimestamp(); // NOVO
+    public boolean addEstoque(Connection conn, EstoqueItem item) throws SQLException {
+        String sqlSelect = "SELECT id, quantidade, valor_total, safra_origem_id, estoque_minimo FROM estoque WHERE item_nome = ?";
+        String sqlUpdate = "UPDATE estoque SET quantidade=?, valor_total=?, valor_unitario=?," +
+                           " fornecedor_nome=?, fornecedor_empresa=?, safra_origem_id=?, estoque_minimo=?, data_modificacao=? WHERE id=?";
+        String sqlInsert = "INSERT INTO estoque(item_nome, quantidade, unidade, valor_unitario," +
+                           " valor_total, fornecedor_nome, fornecedor_empresa, safra_origem_id, estoque_minimo," +
+                           " data_criacao, data_modificacao) VALUES(?,?,?,?,?,?,?,?,?,?,?)";
 
-            try (PreparedStatement pstmtSelect = conn.prepareStatement(sqlSelect)) {
-                pstmtSelect.setString(1, item.getItemNome());
-                
-                try (ResultSet rs = pstmtSelect.executeQuery()) {
-                    if (rs.next()) {
-                        // --- ITEM EXISTE (UPDATE) ---
-                        int id = rs.getInt("id");
-                        double oldQty = rs.getDouble("quantidade");
-                        double oldTotalVal = rs.getDouble("valor_total");
+        String now = DateTimeUtil.getCurrentTimestamp();
 
-                        double newQty = oldQty + item.getQuantidade();
-                        double newTotalVal = oldTotalVal + item.getValorTotal();
-                        // Custo médio ponderado
-                        double newUnitVal = (newQty > 0) ? (newTotalVal / newQty) : 0; 
+        try (PreparedStatement psSel = conn.prepareStatement(sqlSelect)) {
+            psSel.setString(1, item.getItemNome());
 
-                        try (PreparedStatement pstmtUpdate = conn.prepareStatement(sqlUpdate)) {
-                            pstmtUpdate.setDouble(1, newQty);
-                            pstmtUpdate.setDouble(2, newTotalVal);
-                            pstmtUpdate.setDouble(3, newUnitVal);
-                            pstmtUpdate.setString(4, item.getFornecedorNome()); // NOVO
-                            pstmtUpdate.setString(5, item.getFornecedorEmpresa()); // NOVO
-                            pstmtUpdate.setString(6, now); // NOVO
-                            pstmtUpdate.setInt(7, id); // NOVO (índice mudou)
-                            pstmtUpdate.executeUpdate();
+            try (ResultSet rs = psSel.executeQuery()) {
+                if (rs.next()) {
+                    int id = rs.getInt("id");
+                    double oldQty = rs.getDouble("quantidade");
+                    double oldTotal = rs.getDouble("valor_total");
+                    double newQty = oldQty + item.getQuantidade();
+                    double newTotal = oldTotal + item.getValorTotal();
+                    double newUnit = (newQty > 0) ? (newTotal / newQty) : 0.0;
+
+                    Integer existingSafra = getNullableInt(rs, "safra_origem_id");
+                    Integer safraOrigem = item.getSafraOrigemId() != null ? item.getSafraOrigemId() : existingSafra;
+                    double estMin = item.getEstoqueMinimo() > 0 ? item.getEstoqueMinimo() : rs.getDouble("estoque_minimo");
+
+                    try (PreparedStatement psUpd = conn.prepareStatement(sqlUpdate)) {
+                        psUpd.setDouble(1, newQty);
+                        psUpd.setDouble(2, newTotal);
+                        psUpd.setDouble(3, newUnit);
+                        psUpd.setString(4, item.getFornecedorNome());
+                        psUpd.setString(5, item.getFornecedorEmpresa());
+                        if (safraOrigem != null) {
+                            psUpd.setInt(6, safraOrigem);
+                        } else {
+                            psUpd.setNull(6, Types.INTEGER);
                         }
-                    } else {
-                        // --- ITEM NÃO EXISTE (INSERT) ---
-                        try (PreparedStatement pstmtInsert = conn.prepareStatement(sqlInsert)) {
-                            pstmtInsert.setString(1, item.getItemNome());
-                            pstmtInsert.setDouble(2, item.getQuantidade());
-                            pstmtInsert.setString(3, item.getUnidade());
-                            pstmtInsert.setDouble(4, item.getValorUnitario());
-                            pstmtInsert.setDouble(5, item.getValorTotal());
-                            pstmtInsert.setString(6, item.getFornecedorNome()); // NOVO
-                            pstmtInsert.setString(7, item.getFornecedorEmpresa()); // NOVO
-                            pstmtInsert.setString(8, now); // NOVO
-                            pstmtInsert.setString(9, now); // NOVO
-                            pstmtInsert.executeUpdate();
-                        }
+                        psUpd.setDouble(7, estMin);
+                        psUpd.setString(8, now);
+                        psUpd.setInt(9, id);
+                        psUpd.executeUpdate();
                     }
-                }
-                
-                conn.commit(); // Efetiva a transação
-                return true;
-
-            } catch (SQLException e) {
-                conn.rollback(); // Desfaz em caso de erro
-                throw e; // Repassa a exceção
-            }
-        }
-    }
-
-    /**
-     * NOVO: Atualiza os dados básicos (nome, unidade) de um item.
-     * ATUALIZADO: Inclui fornecedor.
-     */
-    public boolean updateEstoqueItem(int id, String nome, String unidade, String fornecedorNome, String fornecedorEmpresa) throws SQLException {
-        String sql = "UPDATE estoque SET item_nome = ?, unidade = ?, fornecedor_nome = ?, fornecedor_empresa = ?, data_modificacao = ? WHERE id = ?";
-        try (Connection conn = Database.getConnection();
-             PreparedStatement pstmt = conn.prepareStatement(sql)) {
-            
-            pstmt.setString(1, nome);
-            pstmt.setString(2, unidade);
-            pstmt.setString(3, fornecedorNome); // NOVO
-            pstmt.setString(4, fornecedorEmpresa); // NOVO
-            pstmt.setString(5, DateTimeUtil.getCurrentTimestamp());
-            pstmt.setInt(6, id);
-            
-            return pstmt.executeUpdate() > 0;
-        }
-    }
-
-    /**
-     * Consome (dá baixa) em uma quantidade específica de um item.
-     * Recalcula o valor_total com base no valor_unitário (custo médio).
-     * NOVO: Atualiza data_modificacao.
-     * @throws IllegalStateException Se não houver estoque suficiente.
-     */
-    public boolean consumirEstoque(int id, double quantidadeAConsumir) throws SQLException, IllegalStateException {
-        String sqlSelect = "SELECT quantidade, valor_unitario FROM estoque WHERE id = ?";
-        // NOVO: SQL atualizado
-        String sqlUpdate = "UPDATE estoque SET quantidade = ?, valor_total = ?, data_modificacao = ? WHERE id = ?";
-
-        try (Connection conn = Database.getConnection()) {
-            conn.setAutoCommit(false); 
-            
-            String now = DateTimeUtil.getCurrentTimestamp(); // NOVO
-            double quantidadeAtual = 0;
-            double valorUnitario = 0;
-
-            // 1. Verifica o estoque atual e o valor unitário
-            try (PreparedStatement pstmtSelect = conn.prepareStatement(sqlSelect)) {
-                pstmtSelect.setInt(1, id);
-                try (ResultSet rs = pstmtSelect.executeQuery()) {
-                    if (rs.next()) {
-                        quantidadeAtual = rs.getDouble("quantidade");
-                        valorUnitario = rs.getDouble("valor_unitario");
-                    } else {
-                        throw new SQLException("Item não encontrado no estoque, ID: " + id);
+                } else {
+                    try (PreparedStatement psIns = conn.prepareStatement(sqlInsert)) {
+                        psIns.setString(1, item.getItemNome());
+                        psIns.setDouble(2, item.getQuantidade());
+                        psIns.setString(3, item.getUnidade());
+                        psIns.setDouble(4, item.getValorUnitario());
+                        psIns.setDouble(5, item.getValorTotal());
+                        psIns.setString(6, item.getFornecedorNome());
+                        psIns.setString(7, item.getFornecedorEmpresa());
+                        if (item.getSafraOrigemId() != null) {
+                            psIns.setInt(8, item.getSafraOrigemId());
+                        } else {
+                            psIns.setNull(8, Types.INTEGER);
+                        }
+                        psIns.setDouble(9, item.getEstoqueMinimo());
+                        psIns.setString(10, now);
+                        psIns.setString(11, now);
+                        psIns.executeUpdate();
                     }
                 }
             }
+        }
+        return true;
+    }
 
-            // 2. Valida se há estoque suficiente
-            if (quantidadeAtual < quantidadeAConsumir) {
-                conn.rollback(); 
-                throw new IllegalStateException("Estoque insuficiente. Disponível: " + quantidadeAtual + ", Tentativa de consumo: " + quantidadeAConsumir);
-            }
+    public boolean updateEstoqueItem(int id, String nome, String unidade,
+                                     String fornecedorNome, String fornecedorEmpresa) throws SQLException {
+        return updateEstoqueItem(id, nome, unidade, fornecedorNome, fornecedorEmpresa,
+                                 AppConstants.LIMITE_BAIXO_ESTOQUE);
+    }
 
-            // 3. Calcula novos valores
-            double novaQuantidade = quantidadeAtual - quantidadeAConsumir;
-            double novoValorTotal = novaQuantidade * valorUnitario; // Atualiza o valor total baseado no custo médio
-
-            // 4. Atualiza o estoque
-            try (PreparedStatement pstmtUpdate = conn.prepareStatement(sqlUpdate)) {
-                pstmtUpdate.setDouble(1, novaQuantidade);
-                pstmtUpdate.setDouble(2, novoValorTotal);
-                pstmtUpdate.setString(3, now); // NOVO
-                pstmtUpdate.setInt(4, id); // NOVO (índice mudou)
-                int rowsAffected = pstmtUpdate.executeUpdate();
-                
-                conn.commit(); // Efetiva a transação
-                return rowsAffected > 0;
-            } catch (SQLException e) {
-                conn.rollback();
-                throw e;
-            }
+    public boolean updateEstoqueItem(int id, String nome, String unidade,
+                                     String fornecedorNome, String fornecedorEmpresa,
+                                     double estoqueMinimo) throws SQLException {
+        String sql = "UPDATE estoque SET item_nome=?, unidade=?, fornecedor_nome=?," +
+                     " fornecedor_empresa=?, estoque_minimo=?, data_modificacao=? WHERE id=?";
+        try (Connection conn = Database.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, nome);
+            ps.setString(2, unidade);
+            ps.setString(3, fornecedorNome);
+            ps.setString(4, fornecedorEmpresa);
+            ps.setDouble(5, estoqueMinimo >= 0 ? estoqueMinimo : AppConstants.LIMITE_BAIXO_ESTOQUE);
+            ps.setString(6, DateTimeUtil.getCurrentTimestamp());
+            ps.setInt(7, id);
+            return ps.executeUpdate() > 0;
         }
     }
 
-
-    /**
-     * Remove um item do estoque pelo ID.
-     */
-    public boolean removerItemEstoque(int id) throws SQLException {
-        String sql = "DELETE FROM estoque WHERE id = ?";
-        try (Connection conn = Database.getConnection();
-             PreparedStatement pstmt = conn.prepareStatement(sql)) {
-            
-            pstmt.setInt(1, id);
-            return pstmt.executeUpdate() > 0;
-        }
+    public boolean consumirEstoque(int id, double qtdConsumir) throws SQLException {
+        return Database.inTransaction(conn -> consumirEstoque(conn, id, qtdConsumir));
     }
 
     /**
-     * NOVO: Busca um item de estoque específico pelo seu ID.
-     * ATUALIZADO: Inclui datas e fornecedor.
+     * Estorna (devolve) uma quantidade ao estoque existente dentro de uma transação,
+     * recalculando valor_total e data_modificacao.
      */
-    public EstoqueItem getItemById(int id) throws SQLException {
-        String sql = "SELECT * FROM estoque WHERE id = ?";
-        
-        try (Connection conn = Database.getConnection();
-             PreparedStatement pstmt = conn.prepareStatement(sql)) {
-            
-            pstmt.setInt(1, id);
-            
-            try (ResultSet rs = pstmt.executeQuery()) {
-                if (rs.next()) {
-                    return new EstoqueItem(
-                        rs.getInt("id"),
-                        rs.getString("item_nome"),
-                        rs.getDouble("quantidade"),
-                        rs.getString("unidade"),
-                        rs.getDouble("valor_unitario"),
-                        rs.getDouble("valor_total"),
-                        rs.getString("fornecedor_nome"), // NOVO
-                        rs.getString("fornecedor_empresa"), // NOVO
-                        rs.getString("data_criacao"), // NOVO
-                        rs.getString("data_modificacao") // NOVO
-                    );
+    public void estornarEstoque(Connection conn, int id, double qtdEstornar) throws SQLException {
+        if (qtdEstornar <= 0) {
+            return;
+        }
+        String sqlSel = "SELECT quantidade, valor_unitario FROM estoque WHERE id=?";
+        String sqlUpd = "UPDATE estoque SET quantidade=?, valor_total=?, data_modificacao=? WHERE id=?";
+        try (PreparedStatement psSel = conn.prepareStatement(sqlSel)) {
+            psSel.setInt(1, id);
+            try (ResultSet rs = psSel.executeQuery()) {
+                if (!rs.next()) {
+                    return;
+                }
+                double novaQtd = rs.getDouble("quantidade") + qtdEstornar;
+                double valorUnit = rs.getDouble("valor_unitario");
+                double novoValorTotal = novaQtd * valorUnit;
+                try (PreparedStatement psUpd = conn.prepareStatement(sqlUpd)) {
+                    psUpd.setDouble(1, novaQtd);
+                    psUpd.setDouble(2, novoValorTotal);
+                    psUpd.setString(3, DateTimeUtil.getCurrentTimestamp());
+                    psUpd.setInt(4, id);
+                    psUpd.executeUpdate();
                 }
             }
         }
-        return null; // Não encontrado
     }
 
-    /**
-     * NOVO: Busca um item de estoque específico pelo seu NOME.
-     * ATUALIZADO: Inclui datas e fornecedor.
-     */
-    public EstoqueItem getEstoqueItemPorNome(String nome) throws SQLException {
-        String sql = "SELECT * FROM estoque WHERE item_nome = ?";
-        
-        try (Connection conn = Database.getConnection();
-             PreparedStatement pstmt = conn.prepareStatement(sql)) {
-            
-            pstmt.setString(1, nome);
-            
-            try (ResultSet rs = pstmt.executeQuery()) {
-                if (rs.next()) {
-                    return new EstoqueItem(
-                        rs.getInt("id"),
-                        rs.getString("item_nome"),
-                        rs.getDouble("quantidade"),
-                        rs.getString("unidade"),
-                        rs.getDouble("valor_unitario"),
-                        rs.getDouble("valor_total"),
-                        rs.getString("fornecedor_nome"), // NOVO
-                        rs.getString("fornecedor_empresa"), // NOVO
-                        rs.getString("data_criacao"), // NOVO
-                        rs.getString("data_modificacao") // NOVO
-                    );
+    public boolean consumirEstoque(Connection conn, int id, double qtdConsumir) throws SQLException {
+        String sqlSel = "SELECT quantidade, valor_unitario FROM estoque WHERE id=?";
+        String sqlUpd = "UPDATE estoque SET quantidade=?, valor_total=?, data_modificacao=? WHERE id=?";
+
+        double qtdAtual;
+        double valorUnit;
+        try (PreparedStatement psSel = conn.prepareStatement(sqlSel)) {
+            psSel.setInt(1, id);
+            try (ResultSet rs = psSel.executeQuery()) {
+                if (!rs.next()) {
+                    throw new SQLException("Item de estoque não encontrado: " + id);
                 }
+                qtdAtual = rs.getDouble("quantidade");
+                valorUnit = rs.getDouble("valor_unitario");
             }
         }
-        return null; // Não encontrado
+
+        if (qtdAtual < qtdConsumir) {
+            throw new IllegalStateException(
+                String.format("Estoque insuficiente. Disponível: %.2f", qtdAtual));
+        }
+
+        double novaQtd = qtdAtual - qtdConsumir;
+        double novoTotal = novaQtd * valorUnit;
+
+        try (PreparedStatement psUpd = conn.prepareStatement(sqlUpd)) {
+            psUpd.setDouble(1, novaQtd);
+            psUpd.setDouble(2, novoTotal);
+            psUpd.setString(3, DateTimeUtil.getCurrentTimestamp());
+            psUpd.setInt(4, id);
+            psUpd.executeUpdate();
+        }
+        return true;
     }
 
-    /**
-     * ATUALIZADO: Seleciona e popula os novos campos de data e fornecedor.
-     * NOVO: Lista apenas itens com quantidade > 0.
-     */
+    public boolean removerItem(int id) throws SQLException {
+        String sql = "DELETE FROM estoque WHERE id=?";
+        try (Connection conn = Database.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, id);
+            return ps.executeUpdate() > 0;
+        }
+    }
+
     public List<EstoqueItem> listEstoque() throws SQLException {
-        List<EstoqueItem> items = new ArrayList<>();
-        // ATUALIZADO: Seleciona novos campos e filtra por quantidade > 0
-        String sql = "SELECT * FROM estoque WHERE quantidade > 0";
-        
+        List<EstoqueItem> lista = new ArrayList<>();
+        String sql = "SELECT * FROM estoque ORDER BY item_nome ASC";
         try (Connection conn = Database.getConnection();
              Statement stmt = conn.createStatement();
              ResultSet rs = stmt.executeQuery(sql)) {
-
             while (rs.next()) {
-                EstoqueItem item = new EstoqueItem(
-                    rs.getInt("id"),
-                    rs.getString("item_nome"),
-                    rs.getDouble("quantidade"),
-                    rs.getString("unidade"),
-                    rs.getDouble("valor_unitario"), // NOVO
-                    rs.getDouble("valor_total"), // NOVO
-                    rs.getString("fornecedor_nome"), // NOVO
-                    rs.getString("fornecedor_empresa"), // NOVO
-                    rs.getString("data_criacao"), // NOVO
-                    rs.getString("data_modificacao") // NOVO
-                );
-                items.add(item);
+                lista.add(mapRow(rs));
             }
         }
-        return items;
-    }
-    
-    /**
-     * Retorna a contagem de itens distintos no estoque.
-     * Usado pelo Dashboard.
-     */
-    public int getContagemItensDistintos() throws SQLException {
-        String sql = "SELECT COUNT(*) AS total FROM estoque";
-        
-        try (Connection conn = Database.getConnection();
-             PreparedStatement pstmt = conn.prepareStatement(sql);
-             ResultSet rs = pstmt.executeQuery()) {
-            
-            if (rs.next()) {
-                return rs.getInt("total");
-            }
-        }
-        return 0;
+        return lista;
     }
 
-    /**
-     * NOVO: Retorna o valor monetário total de todos os itens em estoque.
-     */
-    public double getValorTotalEmEstoque() throws SQLException {
-        String sql = "SELECT SUM(valor_total) AS valor_total_global FROM estoque WHERE quantidade > 0";
-        
+    public EstoqueItem getItemById(int id) throws SQLException {
+        try (Connection conn = Database.getConnection()) {
+            return getItemById(conn, id);
+        }
+    }
+
+    public EstoqueItem getItemById(Connection conn, int id) throws SQLException {
+        String sql = "SELECT * FROM estoque WHERE id=?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return mapRow(rs);
+                }
+            }
+        }
+        return null;
+    }
+
+    public EstoqueItem getEstoqueItemPorNome(String nome) throws SQLException {
+        String sql = "SELECT * FROM estoque WHERE item_nome = ?";
         try (Connection conn = Database.getConnection();
-             PreparedStatement pstmt = conn.prepareStatement(sql);
-             ResultSet rs = pstmt.executeQuery()) {
-            
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, nome);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return mapRow(rs);
+                }
+            }
+        }
+        return null;
+    }
+
+    public double getValorTotalEmEstoque() throws SQLException {
+        String sql = "SELECT SUM(valor_total) AS total FROM estoque";
+        try (Connection conn = Database.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
             if (rs.next()) {
-                return rs.getDouble("valor_total_global");
+                return rs.getDouble("total");
             }
         }
         return 0.0;
     }
 
     /**
-     * NOVO: Retorna a contagem de itens com estoque baixo.
-     * Usado pelo Dashboard.
+     * Retorna o valor em estoque pertencente à safra (por FK safra_origem_id,
+     * com fallback seguro para itens legados sem safra_origem_id).
      */
+    public double getValorEmEstoquePorSafra(int safraId, String legacyNome) throws SQLException {
+        String sqlFk = "SELECT COALESCE(SUM(valor_total), 0) AS total FROM estoque WHERE safra_origem_id = ?";
+        try (Connection conn = Database.getConnection()) {
+            try (PreparedStatement ps = conn.prepareStatement(sqlFk)) {
+                ps.setInt(1, safraId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        double total = rs.getDouble("total");
+                        if (total > 0) {
+                            return total;
+                        }
+                    }
+                }
+            }
+            if (legacyNome != null && !legacyNome.isBlank()) {
+                String sqlLegacy = "SELECT COALESCE(SUM(valor_total), 0) AS total FROM estoque " +
+                                   "WHERE safra_origem_id IS NULL AND item_nome = ?";
+                try (PreparedStatement ps = conn.prepareStatement(sqlLegacy)) {
+                    ps.setString(1, legacyNome);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next()) {
+                            return rs.getDouble("total");
+                        }
+                    }
+                }
+            }
+        }
+        return 0.0;
+    }
+
+    /** Conta itens com quantidade abaixo ou igual ao estoque mínimo do item (ou padrão). */
     public int getContagemItensEstoqueBaixo() throws SQLException {
-        String sql = "SELECT COUNT(*) AS total FROM estoque WHERE quantidade > 0 AND quantidade <= ?";
-        
+        String sql = "SELECT COUNT(*) AS total FROM estoque WHERE quantidade <= COALESCE(estoque_minimo, ?)";
         try (Connection conn = Database.getConnection();
-             PreparedStatement pstmt = conn.prepareStatement(sql)) {
-            
-            pstmt.setDouble(1, LIMITE_BAIXO_ESTOQUE);
-            
-            try (ResultSet rs = pstmt.executeQuery()) {
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setDouble(1, AppConstants.LIMITE_BAIXO_ESTOQUE);
+            try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
                     return rs.getInt("total");
                 }
@@ -337,24 +298,30 @@ public class EstoqueDAO {
         return 0;
     }
 
-    /**
-     * Retorna o nome de um item baseado no ID.
-     * Usado pelo SafrasController para preencher a tabela de detalhes.
-     */
-    public String getItemNomeById(int id) throws SQLException {
-        String sql = "SELECT item_nome FROM estoque WHERE id = ?";
-        
-        try (Connection conn = Database.getConnection();
-             PreparedStatement pstmt = conn.prepareStatement(sql)) {
-            
-            pstmt.setInt(1, id);
-            
-            try (ResultSet rs = pstmt.executeQuery()) {
-                if (rs.next()) {
-                    return rs.getString("item_nome");
-                }
-            }
-        }
-        return "ID: " + id + " (Não encontrado)";
+    // --- Helpers ---
+    private EstoqueItem mapRow(ResultSet rs) throws SQLException {
+        Integer safraOrigem = getNullableInt(rs, "safra_origem_id");
+        Object estMinObj = rs.getObject("estoque_minimo");
+        double estMin = estMinObj != null ? ((Number) estMinObj).doubleValue() : AppConstants.LIMITE_BAIXO_ESTOQUE;
+
+        return new EstoqueItem(
+            rs.getInt("id"),
+            rs.getString("item_nome"),
+            rs.getDouble("quantidade"),
+            rs.getString("unidade"),
+            rs.getDouble("valor_unitario"),
+            rs.getDouble("valor_total"),
+            rs.getString("fornecedor_nome"),
+            rs.getString("fornecedor_empresa"),
+            rs.getString("data_criacao"),
+            rs.getString("data_modificacao"),
+            safraOrigem,
+            estMin
+        );
+    }
+
+    private Integer getNullableInt(ResultSet rs, String column) throws SQLException {
+        Object val = rs.getObject(column);
+        return val != null ? ((Number) val).intValue() : null;
     }
 }
