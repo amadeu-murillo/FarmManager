@@ -1,114 +1,187 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
-<!-- 
-  IMPORTAÇÕES ATUALIZADAS:
-  - MenuBar, Menu, MenuItem REMOVIDOS (agora apenas na sidebar)
-  - Separator ADICIONADO para agrupar visualmente
--->
 <?import de.jensd.fx.glyphs.fontawesome.FontAwesomeIconView?>
+<?import javafx.geometry.Insets?>
 <?import javafx.scene.control.Button?>
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.Separator?>
 <?import javafx.scene.layout.BorderPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
 <?import javafx.scene.layout.StackPane?>
 <?import javafx.scene.layout.VBox?>
-<?import javafx.scene.image.ImageView?>
-<?import javafx.scene.image.Image?>
-<?import javafx.geometry.Insets?>
-<?import javafx.scene.layout.HBox?>
 
-<!-- 
-  MainView.fxml (O "Shell" da Aplicação)
-  ATUALIZADO (Refatoração de UI/UX):
-  - REMOVIDA a seção <top> (MenuBar) para eliminar redundância.
-  - CORRIGIDO o ImageView para exibir o logo.png.
-  - ADICIONADO um Label "FarmManager" ao lado do logo.
-  - REMOVIDOS os títulos de seção (ex: "GERAL") para um visual mais limpo.
-  - ADICIONADOS Separators para agrupar visualmente os botões.
+<!--
+  MainView.fxml — Shell principal da aplicação (v1.2 UX)
 -->
-<BorderPane maxHeight="-Infinity" maxWidth="-Infinity" minHeight="-Infinity" minWidth="-Infinity" prefHeight="768.0" prefWidth="1024.0" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.farmmanager.controller.MainViewController">
-   
-   <!-- 
-     REMOVIDO: A seção <top> (MenuBar) foi removida.
-     A navegação agora está centralizada na barra lateral esquerda,
-     melhorando a usabilidade e reduzindo a confusão.
-   -->
-   
-   <left>
-      <!-- Menu Lateral de Navegação (com ícones) -->
-      <VBox prefWidth="200.0" styleClass="sidebar" BorderPane.alignment="CENTER">
-         <children>
-         
-            <!-- HBox para agrupar logo e título -->
-            <HBox alignment="CENTER_LEFT" spacing="10.0" style="-fx-padding: 15px 15px 20px 20px;">
-               <children>
-                  <!-- CORRIGIDO: Adicionado Image com a URL do logo -->
-                  
-               </children>
-            </HBox>
-            
-            <!-- REMOVIDO: Label "GERAL" -->
-            <Button fx:id="btnDashboard" alignment="BASELINE_LEFT" mnemonicParsing="false" onAction="#handleShowDashboard" prefHeight="40.0" prefWidth="200.0" text="Dashboard">
-               <graphic>
-                  <FontAwesomeIconView glyphName="HOME" size="1.2em" styleClass="sidebar-icon" />
-               </graphic>
-            </Button>
-            
-            <!-- ADICIONADO: Separador Visual -->
-            <Separator styleClass="sidebar-separator" />
-            
-            <!-- REMOVIDO: Label "FINANCEIRO" -->
-            <Button fx:id="btnContas" alignment="BASELINE_LEFT" mnemonicParsing="false" onAction="#handleShowContas" prefHeight="40.0" prefWidth="200.0" text="Contas (Pagar/Receber)">
-               <graphic>
-                  <FontAwesomeIconView glyphName="CALENDAR" size="1.2em" styleClass="sidebar-icon" />
-               </graphic>
-            </Button>
-            <Button fx:id="btnFinanceiro" alignment="BASELINE_LEFT" mnemonicParsing="false" onAction="#handleShowFinanceiro" prefHeight="40.0" prefWidth="200.0" text="Financeiro (Caixa)">
-               <graphic>
-                  <FontAwesomeIconView glyphName="DOLLAR" size="1.2em" styleClass="sidebar-icon" />
-               </graphic>
-            </Button>
-            
-            <!-- ADICIONADO: Separador Visual -->
-            <Separator styleClass="sidebar-separator" />
-            
-            <!-- REMOVIDO: Label "OPERAÇÕES" -->
-            <Button fx:id="btnSafras" alignment="BASELINE_LEFT" mnemonicParsing="false" onAction="#handleShowSafras" prefHeight="40.0" prefWidth="200.0" text="Safras e Talhões">
-               <graphic>
-                  <FontAwesomeIconView glyphName="LEAF" size="1.2em" styleClass="sidebar-icon" />
-               </graphic>
-            </Button>
-            <Button fx:id="btnEstoque" alignment="BASELINE_LEFT" mnemonicParsing="false" onAction="#handleShowEstoque" prefHeight="40.0" prefWidth="200.0" text="Insumos/Produtos">
-               <graphic>
-                  <FontAwesomeIconView glyphName="ARCHIVE" size="1.2em" styleClass="sidebar-icon" />
-               </graphic>
-            </Button>
-            <Button fx:id="btnPatrimonio" alignment="BASELINE_LEFT" mnemonicParsing="false" onAction="#handleShowPatrimonio" prefHeight="40.0" prefWidth="200.0" text="Patrimônio">
-               <graphic>
-                  <FontAwesomeIconView glyphName="TRUCK" size="1.2em" styleClass="sidebar-icon" />
-               </graphic>
-            </Button>
-            <Button fx:id="btnFuncionarios" alignment="BASELINE_LEFT" mnemonicParsing="false" onAction="#handleShowFuncionarios" prefHeight="40.0" prefWidth="200.0" text="Funcionários">
-               <graphic>
-                  <FontAwesomeIconView glyphName="USERS" size="1.2em" styleClass="sidebar-icon" />
-               </graphic>
-            </Button>
-            
-            <!-- ADICIONADO: Separador Visual -->
-            <Separator styleClass="sidebar-separator" />
-            
-            <!-- REMOVIDO: Label "RELATÓRIOS" -->
-            <Button fx:id="btnHistorico" alignment="BASELINE_LEFT" mnemonicParsing="false" onAction="#handleShowHistoricoSafras" prefHeight="40.0" prefWidth="200.0" text="Histórico de Safras">
-               <graphic>
-                  <FontAwesomeIconView glyphName="BAR_CHART" size="1.2em" styleClass="sidebar-icon" />
-               </graphic>
-            </Button>
-         </children>
+<StackPane fx:id="rootStack"
+           prefHeight="768.0" prefWidth="1100.0"
+           xmlns="http://javafx.com/javafx/17"
+           xmlns:fx="http://javafx.com/fxml/1"
+           fx:controller="com.farmmanager.controller.MainViewController">
+   <children>
+      <BorderPane>
+         <left>
+            <!-- ═══════════════ SIDEBAR ═══════════════ -->
+            <VBox styleClass="sidebar" BorderPane.alignment="CENTER" prefWidth="220.0">
+
+               <!-- Cabeçalho da marca -->
+               <HBox styleClass="sidebar-brand" alignment="CENTER_LEFT" spacing="12.0">
+                  <FontAwesomeIconView glyphName="LEAF" size="2em" styleClass="sidebar-icon" style="-fx-fill: #48BB78;" />
+                  <VBox spacing="2.0">
+                     <Label styleClass="sidebar-brand-title" text="FarmManager" />
+                     <Label styleClass="sidebar-brand-subtitle" text="Gestão de Fazenda" />
+                  </VBox>
+               </HBox>
+
+               <!-- ── SEÇÃO: INÍCIO ── -->
+               <Label styleClass="sidebar-section-label" text="INÍCIO" />
+
+               <Button fx:id="btnDashboard"
+                       alignment="BASELINE_LEFT"
+                       mnemonicParsing="false"
+                       onAction="#handleShowDashboard"
+                       prefHeight="44.0" prefWidth="220.0"
+                       text="Dashboard">
+                  <graphic><FontAwesomeIconView glyphName="HOME" size="1.1em" styleClass="sidebar-icon" /></graphic>
+               </Button>
+
+               <!-- ── SEÇÃO: FINANCEIRO ── -->
+               <Separator styleClass="sidebar-separator" />
+               <Label styleClass="sidebar-section-label" text="FINANCEIRO" />
+
+               <StackPane>
+                  <Button fx:id="btnContas"
+                          alignment="BASELINE_LEFT"
+                          mnemonicParsing="false"
+                          onAction="#handleShowContas"
+                          prefHeight="44.0" prefWidth="220.0"
+                          text="Contas a Pagar/Receber">
+                     <graphic><FontAwesomeIconView glyphName="CALENDAR_CHECK_ALT" size="1.1em" styleClass="sidebar-icon" /></graphic>
+                  </Button>
+                  <Label fx:id="badgeContasVencidas"
+                         styleClass="sidebar-badge-danger"
+                         managed="false" visible="false" mouseTransparent="true"
+                         text="0" StackPane.alignment="CENTER_RIGHT">
+                     <StackPane.margin><Insets right="12.0" /></StackPane.margin>
+                  </Label>
+               </StackPane>
+
+               <Button fx:id="btnFinanceiro"
+                       alignment="BASELINE_LEFT"
+                       mnemonicParsing="false"
+                       onAction="#handleShowFinanceiro"
+                       prefHeight="44.0" prefWidth="220.0"
+                       text="Caixa / Lançamentos">
+                  <graphic><FontAwesomeIconView glyphName="MONEY" size="1.1em" styleClass="sidebar-icon" /></graphic>
+               </Button>
+
+               <!-- ── SEÇÃO: OPERAÇÕES ── -->
+               <Separator styleClass="sidebar-separator" />
+               <Label styleClass="sidebar-section-label" text="OPERAÇÕES" />
+
+               <Button fx:id="btnSafras"
+                       alignment="BASELINE_LEFT"
+                       mnemonicParsing="false"
+                       onAction="#handleShowSafras"
+                       prefHeight="44.0" prefWidth="220.0"
+                       text="Safras e Talhões">
+                  <graphic><FontAwesomeIconView glyphName="LEAF" size="1.1em" styleClass="sidebar-icon" /></graphic>
+               </Button>
+
+               <StackPane>
+                  <Button fx:id="btnEstoque"
+                          alignment="BASELINE_LEFT"
+                          mnemonicParsing="false"
+                          onAction="#handleShowEstoque"
+                          prefHeight="44.0" prefWidth="220.0"
+                          text="Insumos e Estoque">
+                     <graphic><FontAwesomeIconView glyphName="ARCHIVE" size="1.1em" styleClass="sidebar-icon" /></graphic>
+                  </Button>
+                  <Label fx:id="badgeEstoqueBaixo"
+                         styleClass="sidebar-badge-warning"
+                         managed="false" visible="false" mouseTransparent="true"
+                         text="0" StackPane.alignment="CENTER_RIGHT">
+                     <StackPane.margin><Insets right="12.0" /></StackPane.margin>
+                  </Label>
+               </StackPane>
+
+               <Button fx:id="btnPatrimonio"
+                       alignment="BASELINE_LEFT"
+                       mnemonicParsing="false"
+                       onAction="#handleShowPatrimonio"
+                       prefHeight="44.0" prefWidth="220.0"
+                       text="Máquinas e Equipamentos">
+                  <graphic><FontAwesomeIconView glyphName="TRUCK" size="1.1em" styleClass="sidebar-icon" /></graphic>
+               </Button>
+
+               <Button fx:id="btnFuncionarios"
+                       alignment="BASELINE_LEFT"
+                       mnemonicParsing="false"
+                       onAction="#handleShowFuncionarios"
+                       prefHeight="44.0" prefWidth="220.0"
+                       text="Funcionários">
+                  <graphic><FontAwesomeIconView glyphName="USERS" size="1.1em" styleClass="sidebar-icon" /></graphic>
+               </Button>
+
+               <!-- ── SEÇÃO: RELATÓRIOS ── -->
+               <Separator styleClass="sidebar-separator" />
+               <Label styleClass="sidebar-section-label" text="RELATÓRIOS" />
+
+               <Button fx:id="btnHistorico"
+                       alignment="BASELINE_LEFT"
+                       mnemonicParsing="false"
+                       onAction="#handleShowHistoricoSafras"
+                       prefHeight="44.0" prefWidth="220.0"
+                       text="Histórico de Safras">
+                  <graphic><FontAwesomeIconView glyphName="BAR_CHART" size="1.1em" styleClass="sidebar-icon" /></graphic>
+               </Button>
+
+               <!-- ── SEÇÃO: SISTEMA ── -->
+               <Separator styleClass="sidebar-separator" />
+               <Label styleClass="sidebar-section-label" text="SISTEMA" />
+
+               <Button fx:id="btnBackup"
+                       alignment="BASELINE_LEFT"
+                       mnemonicParsing="false"
+                       onAction="#handleBackupMenu"
+                       prefHeight="44.0" prefWidth="220.0"
+                       text="Backup e Dados">
+                  <graphic><FontAwesomeIconView glyphName="DATABASE" size="1.1em" styleClass="sidebar-icon" /></graphic>
+               </Button>
+
+               <Button fx:id="btnFonteGrande"
+                       alignment="BASELINE_LEFT"
+                       mnemonicParsing="false"
+                       onAction="#handleToggleFonteGrande"
+                       prefHeight="44.0" prefWidth="220.0"
+                       text="Fonte: Normal">
+                  <graphic><FontAwesomeIconView glyphName="FONT" size="1.1em" styleClass="sidebar-icon" /></graphic>
+               </Button>
+
+               <!-- Espaçador flexível -->
+               <Region VBox.vgrow="ALWAYS" />
+
+               <!-- Rodapé da sidebar -->
+               <HBox styleClass="sidebar-footer" alignment="CENTER_LEFT" spacing="6.0">
+                  <FontAwesomeIconView glyphName="CIRCLE" size="0.6em" style="-fx-fill: #2D6A2F;" />
+                  <Label styleClass="sidebar-footer-text" text="v1.2  |  Ctrl+1..8" />
+               </HBox>
+
+            </VBox>
+         </left>
+
+         <center>
+            <!-- Área de conteúdo principal — injeção de telas -->
+            <StackPane fx:id="contentArea" styleClass="content-area" BorderPane.alignment="CENTER" />
+         </center>
+      </BorderPane>
+
+      <!-- Overlay global de Toast -->
+      <VBox fx:id="toastContainer" alignment="TOP_RIGHT" mouseTransparent="true" pickOnBounds="false"
+            styleClass="global-toast-container">
+         <Label fx:id="lblGlobalToast" styleClass="toast-sucesso" managed="false" visible="false"
+                wrapText="true" maxWidth="420.0" />
       </VBox>
-   </left>
-   <center>
-      <!-- Área de Conteúdo Principal -->
-      <!-- Este StackPane é o container onde as outras telas serão injetadas -->
-      <StackPane fx:id="contentArea" styleClass="content-area" BorderPane.alignment="CENTER" />
-   </center>
-</BorderPane>
+   </children>
+</StackPane>

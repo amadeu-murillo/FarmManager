@@ -2,87 +2,113 @@ package com.farmmanager.util;
 
 import javafx.scene.control.Alert;
 import javafx.scene.control.ButtonType;
-import javafx.scene.control.Dialog; // NOVO IMPORT
-import javafx.scene.image.Image; // NOVO IMPORT
-import javafx.stage.Stage; // NOVO IMPORT
+import javafx.scene.control.Dialog;
+import javafx.scene.image.Image;
+import javafx.stage.Stage;
+
+import java.net.URL;
 import java.util.Optional;
+import java.util.function.BiConsumer;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
- * Classe utilitária para exibir pop-ups (Alerts) padronizados.
- * Melhora a experiência do usuário.
- * ATUALIZADO: Adiciona o ícone da aplicação (logo) a todos os diálogos.
+ * Utilitário para exibir diálogos estilizados e notificações Toast globais.
  */
-public class AlertUtil {
+public final class AlertUtil {
 
-    // NOVO: Campo estático para armazenar o ícone
+    private static final Logger LOG = AppLogger.get(AlertUtil.class);
     private static Image APP_ICON;
+    private static volatile BiConsumer<String, Boolean> toastHandler;
 
-    /**
-     * NOVO: Carrega o ícone da aplicação.
-     * Deve ser chamado uma vez na inicialização (ex: App.start()).
-     */
+    private AlertUtil() {}
+
+    /** Carrega o ícone uma vez na inicialização (App.start). */
     public static void loadAppIcon() {
         try {
-            APP_ICON = new Image(AlertUtil.class.getResourceAsStream("/com/farmmanager/logo.png"));
+            APP_ICON = new Image(
+                AlertUtil.class.getResourceAsStream("/com/farmmanager/logo.png"));
         } catch (Exception e) {
-            System.err.println("Aviso: Não foi possível carregar o ícone 'logo.png' para os diálogos.");
-            APP_ICON = null;
+            LOG.warning("Ícone 'logo.png' não encontrado para os diálogos.");
         }
     }
 
-    /**
-     * NOVO: Adiciona o ícone da aplicação a qualquer diálogo (Dialog, Alert, etc.).
-     */
+    public static void setToastHandler(BiConsumer<String, Boolean> handler) {
+        toastHandler = handler;
+    }
+
+    public static void showSuccessToast(String message) {
+        BiConsumer<String, Boolean> handler = toastHandler;
+        if (handler != null) {
+            handler.accept(message, true);
+        } else {
+            showInfo("Sucesso", message);
+        }
+    }
+
+    public static void showWarningToast(String message) {
+        BiConsumer<String, Boolean> handler = toastHandler;
+        if (handler != null) {
+            handler.accept(message, false);
+        } else {
+            showInfo("Aviso", message);
+        }
+    }
+
+    /** Aplica o ícone e o stylesheet da aplicação a qualquer Dialog/Alert. */
     public static void setDialogIcon(Dialog<?> dialog) {
-        if (APP_ICON != null) {
-            try {
-                Stage stage = (Stage) dialog.getDialogPane().getScene().getWindow();
-                stage.getIcons().add(APP_ICON);
-            } catch (Exception e) {
-                 // Ignora se não conseguir (ex: em testes ou se a cena não estiver pronta)
+        if (dialog == null) return;
+        try {
+            URL cssUrl = AlertUtil.class.getResource("/com/farmmanager/styles.css");
+            if (cssUrl != null) {
+                String css = cssUrl.toExternalForm();
+                if (!dialog.getDialogPane().getStylesheets().contains(css)) {
+                    dialog.getDialogPane().getStylesheets().add(css);
+                }
             }
+        } catch (Exception e) {
+            LOG.log(Level.FINE, "Não foi possível aplicar CSS ao diálogo.", e);
+        }
+        if (APP_ICON == null) return;
+        try {
+            Stage stage = (Stage) dialog.getDialogPane().getScene().getWindow();
+            if (!stage.getIcons().contains(APP_ICON)) {
+                stage.getIcons().add(APP_ICON);
+            }
+        } catch (Exception e) {
+            LOG.log(Level.FINE, "Não foi possível aplicar ícone ao diálogo.", e);
         }
     }
 
-
-    /**
-     * Exibe um pop-up de Erro.
-     */
     public static void showError(String title, String message) {
         Alert alert = new Alert(Alert.AlertType.ERROR);
         alert.setTitle(title);
         alert.setHeaderText(null);
         alert.setContentText(message);
-        setDialogIcon(alert); // NOVO: Adiciona o ícone
+        setDialogIcon(alert);
         alert.showAndWait();
     }
 
-    /**
-     * Exibe um pop-up de Informação.
-     */
     public static void showInfo(String title, String message) {
         Alert alert = new Alert(Alert.AlertType.INFORMATION);
         alert.setTitle(title);
         alert.setHeaderText(null);
         alert.setContentText(message);
-        setDialogIcon(alert); // NOVO: Adiciona o ícone
+        setDialogIcon(alert);
         alert.showAndWait();
     }
 
     /**
-     * Exibe um pop-up de Confirmação (Sim/Não).
-     *
-     * @return true se o usuário clicou em "OK" (Sim), false caso contrário.
+     * Diálogo de confirmação.
+     * @return true se o usuário confirmou.
      */
     public static boolean showConfirmation(String title, String message) {
         Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
         alert.setTitle(title);
         alert.setHeaderText(null);
         alert.setContentText(message);
-        setDialogIcon(alert); // NOVO: Adiciona o ícone
-
+        setDialogIcon(alert);
         Optional<ButtonType> result = alert.showAndWait();
-        return (result.isPresent() && result.get() == ButtonType.OK);
+        return result.isPresent() && result.get() == ButtonType.OK;
     }
 }
-

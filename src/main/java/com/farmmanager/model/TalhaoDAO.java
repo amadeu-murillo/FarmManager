@@ -40,9 +40,23 @@ public class TalhaoDAO {
         }
     }
 
+    /**
+     * Atualiza nome e área (ha) de um talhão existente.
+     */
+    public void updateTalhao(Talhao talhao) throws SQLException {
+        String sql = "UPDATE talhoes SET nome = ?, area_hectares = ? WHERE id = ?";
+        try (Connection conn = Database.getConnection();
+             PreparedStatement pstmt = conn.prepareStatement(sql)) {
+            pstmt.setString(1, talhao.getNome());
+            pstmt.setDouble(2, talhao.getAreaHectares());
+            pstmt.setInt(3, talhao.getId());
+            pstmt.executeUpdate();
+        }
+    }
+
     public List<Talhao> listTalhoes() throws SQLException {
         List<Talhao> talhoes = new ArrayList<>();
-        String sql = "SELECT id, nome, area_hectares FROM talhoes";
+        String sql = "SELECT id, nome, area_hectares FROM talhoes ORDER BY nome ASC";
         
         try (Connection conn = Database.getConnection();
              Statement stmt = conn.createStatement();

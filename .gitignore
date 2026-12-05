@@ -1,0 +1,12 @@
+target/
+.vscode/
+.idea/
+*.iml
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.log
+*.bak
+.DS_Store
+Thumbs.db
